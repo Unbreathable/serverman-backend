@@ -17,7 +17,6 @@ var log = lutil.NewLogger("starter")
 // Start connects application services and serves the Fiber HTTP app.
 func Start() {
 	svcs := services.Connect()
-	defer svcs.Redis.Close()
 
 	_, err := auth.New(svcs, auth.NewGitHubProvider)
 	if err != nil {
@@ -39,18 +38,13 @@ func Start() {
 		port = "8080"
 	}
 
-	listener, err := net.Listen("tcp", net.JoinHostPort("", port))
-	if err != nil {
-		lutil.Fatal(log, "Could not listen for HTTP", "err", err)
-		return
-	}
-
+	addr := net.JoinHostPort(os.Getenv("LISTEN"), port)
 	served := make(chan error, 1)
 	go func() {
-		served <- app.Listener(listener)
+		served <- app.Listen(addr)
 	}()
 
-	log.Info("Started listening", "address", listener.Addr())
+	log.Info("Started listening", "address", addr)
 	magic.AppStarted()
 
 	if err := <-served; err != nil {

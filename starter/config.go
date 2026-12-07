@@ -3,7 +3,7 @@ package starter
 import (
 	"fmt"
 
-	"github.com/Liphium/magic/pkg/databases/redis"
+	"github.com/Liphium/magic/pkg/databases/postgres"
 	"github.com/Liphium/magic/pkg/services/seaweedfs"
 	"github.com/Liphium/magic/v4"
 	"github.com/Liphium/magic/v4/mconfig"
@@ -14,9 +14,9 @@ func BuildMagicConfig() magic.Config {
 	return magic.Config{
 		AppName: "serverman-backend",
 		PlanDeployment: func(ctx *mconfig.Context) {
-			cache := redis.NewDriver("redis:8.8.0")
+			pg := postgres.NewDriver("postgres:18").NewDatabase("serverman")
 			storage := seaweedfs.NewDriver("chrislusf/seaweedfs:4.41")
-			ctx.Register(cache)
+			ctx.Register(pg)
 			ctx.Register(storage)
 
 			port := ctx.ValuePort(8080)
@@ -25,11 +25,15 @@ func BuildMagicConfig() magic.Config {
 				"BACKEND_URL": mconfig.ValueWithBase([]mconfig.EnvironmentValue{port}, func(s []string) string {
 					return fmt.Sprintf("http://localhost:%s", s[0])
 				}),
-				"PORT": port,
+				"LISTEN": mconfig.ValueStatic("localhost"),
+				"PORT":   port,
 
-				"REDIS_HOST":     cache.Host(ctx),
-				"REDIS_PORT":     cache.Port(ctx),
-				"REDIS_PASSWORD": cache.Password(),
+				"POSTGRES_HOST":     pg.Host(ctx),
+				"POSTGRES_PORT":     pg.Port(ctx),
+				"POSTGRES_USER":     pg.Username(),
+				"POSTGRES_PASSWORD": pg.Password(),
+				"POSTGRES_DB":       mconfig.ValueStatic("serverman"),
+				"POSTGRES_SSLMODE":  mconfig.ValueStatic("disable"),
 
 				"S3_HOST":       storage.Host(ctx),
 				"S3_PORT":       storage.Port(ctx),

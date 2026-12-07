@@ -15,15 +15,19 @@ import (
 
 var log = lutil.NewLogger("auth")
 
-// Auth manages OAuth providers, accounts, provider links, and sessions in Redis.
+// Auth manages OAuth providers, accounts, credentials, and sessions in PostgreSQL.
 type Auth struct {
 	services    *services.Services
 	providers   map[string]goth.Provider
 	frontendURL *url.URL
 }
 
-// New registers the providers returned by the supplied factories.
+// New migrates auth tables and registers the providers returned by the supplied factories.
 func New(svcs *services.Services, factories ...ProviderFactory) (*Auth, error) {
+	if err := migrate(svcs.DB); err != nil {
+		return nil, err
+	}
+
 	a := &Auth{
 		services:  svcs,
 		providers: make(map[string]goth.Provider),
@@ -50,9 +54,9 @@ func New(svcs *services.Services, factories ...ProviderFactory) (*Auth, error) {
 	return a, nil
 }
 
-// HasProvider reports whether the provider is configured.
-func (a *Auth) HasProvider(slug string) bool {
-	return a.providers[slug] != nil
+// ValidateToken checks that the provided token matches the stored hash for the given state.
+func (a *Auth) GetProviders() map[string]goth.Provider {
+	return a.providers
 }
 
 // FrontendURL returns a copy of the configured frontend URL.
@@ -74,30 +78,10 @@ func configuredURL(name string) (*url.URL, error) {
 	return value, nil
 }
 
-// tokenHash returns the Redis representation of a credential.
+// tokenHash returns the hashed representation of a credential.
 func tokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
-}
-
-func accountKey(id string) string {
-	return services.PrefixAccounts + ":" + id
-}
-
-func providerKey(provider, providerUserID string) string {
-	return services.PrefixAuthProviders + ":" + provider + ":" + providerUserID
-}
-
-func usernameKey(username string) string {
-	return services.PrefixAuthUsernames + ":" + username
-}
-
-func oauthStateKey(state string) string {
-	return services.PrefixAuthOAuth + ":" + state
-}
-
-func sessionKey(hash string) string {
-	return services.PrefixAuthSessions + ":" + hash
 }
 
 // exchange fetches the provider identity without exposing provider credentials.

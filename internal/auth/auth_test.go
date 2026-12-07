@@ -28,9 +28,8 @@ func TestAuthLoop(t *testing.T) {
 
 	t.Setenv("FRONTEND_URL", "https://frontend.example")
 	svcs := services.Connect()
-	t.Cleanup(func() { require.NoError(t, svcs.Redis.Close()) })
 
-	// Route Goth's OAuth exchange to local endpoints and let Magic run Redis.
+	// Route Goth's OAuth exchange to local endpoints and let Magic run PostgreSQL.
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		if r.FormValue("code") != "test-code" {
@@ -63,7 +62,7 @@ func TestAuthLoop(t *testing.T) {
 		return provider, nil
 	})
 	require.NoError(t, err)
-	require.True(t, a.HasProvider(slug))
+	require.Contains(t, a.GetProviders(), slug)
 
 	ctx := t.Context()
 	attempt, err := a.BeginLogin(ctx, slug)

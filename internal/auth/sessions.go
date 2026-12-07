@@ -5,14 +5,12 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/Unbreathable/serverman-backend/internal/localization"
-	"github.com/Unbreathable/serverman-backend/internal/services"
-	"github.com/markbates/goth"
+	"gorm.io/gorm"
 )
 
 const (
@@ -23,26 +21,11 @@ const (
 	handoffTTL      = 5 * time.Minute
 	sessionLifetime = 7 * 24 * time.Hour
 
-	oauthStarting = "starting"
 	oauthPending  = "pending"
 	oauthClaimed  = "claimed"
 	oauthReady    = "ready"
 	oauthRedeemed = "redeemed"
 )
-
-type oauthState struct {
-	State     string    `json:"state"`
-	Provider  string    `json:"provider"`
-	Session   string    `json:"session,omitempty"`
-	TokenHash string    `json:"token_hash,omitempty"`
-	AccountID string    `json:"account_id,omitempty"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-type sessionRecord struct {
-	AccountID string    `json:"account_id"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
 
 // LoginAttempt contains the credentials for a pending OAuth login.
 type LoginAttempt struct {
@@ -65,6 +48,20 @@ func newToken() string {
 	return base64.RawURLEncoding.EncodeToString(entropy[:])
 }
 
+// transitionOAuth atomically advances an unexpired OAuth state from one phase to the next.
+func transitionOAuth(db *gorm.DB, state, fromPhase string, updates map[string]any) error {
+	res := db.Model(&OAuthState{}).
+		Where("state = ? AND phase = ? AND expires_at > ?", state, fromPhase, time.Now()).
+		Updates(updates)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return localization.ErrInvalidSignIn
+	}
+	return nil
+}
+
 // BeginLogin saves the pending provider session and returns the two browser credentials separately.
 func (a *Auth) BeginLogin(ctx context.Context, providerID string) (LoginAttempt, error) {
 	provider := a.providers[providerID]
@@ -72,55 +69,25 @@ func (a *Auth) BeginLogin(ctx context.Context, providerID string) (LoginAttempt,
 		return LoginAttempt{}, localization.ErrInvalidSignIn
 	}
 
-	var pending oauthState
-	var link, state, token string
-	var session goth.Session
-	var err error
-
-	for i := 1; i <= 3; i++ {
-		state, token = newToken(), newToken()
-
-		pending = oauthState{
-			State:     oauthStarting,
-			Provider:  providerID,
-			TokenHash: tokenHash(token),
-		}
-		raw, jsonErr := json.Marshal(pending)
-		if jsonErr != nil {
-			return LoginAttempt{}, jsonErr
-		}
-
-		// Try claiming state (collision protection, so we can try again)
-		var ok bool
-		ok, err = a.services.Redis.SetNX(ctx, oauthStateKey(state), raw, oauthTTL).Result()
-		if err != nil {
-			return LoginAttempt{}, localization.ErrServerError.Base(fmt.Errorf("redis error: %w", err))
-		}
-		if ok {
-			break
-		}
-
-		err = localization.ErrServerError.Base(errors.New("somehow the collision protection ran out of tries"))
-	}
-	if err != nil {
-		return LoginAttempt{}, err
-	}
-
-	// Actually claim the session and stuff
-	session, err = provider.BeginAuth(state)
+	state, token := newToken(), newToken()
+	session, err := provider.BeginAuth(state)
 	if err != nil {
 		return LoginAttempt{}, localization.ErrProvider.Base(fmt.Errorf("provider begin auth: %w", err))
 	}
-	link, err = session.GetAuthURL()
+	link, err := session.GetAuthURL()
 	if err != nil {
 		return LoginAttempt{}, localization.ErrProvider.Base(fmt.Errorf("get OAuth authorization URL: %w", err))
 	}
 
-	// Actually persist the real session
-	pending.State = oauthPending
-	pending.ExpiresAt = time.Now().Add(oauthTTL)
-	pending.Session = session.Marshal()
-	if err := a.saveLogin(ctx, state, pending); err != nil {
+	pending := OAuthState{
+		State:     state,
+		Phase:     oauthPending,
+		Provider:  providerID,
+		Session:   session.Marshal(),
+		TokenHash: tokenHash(token),
+		ExpiresAt: time.Now().Add(oauthTTL),
+	}
+	if err := a.services.DB.WithContext(ctx).Create(&pending).Error; err != nil {
 		return LoginAttempt{}, err
 	}
 
@@ -133,22 +100,18 @@ func (a *Auth) CompleteLogin(ctx context.Context, providerID, state, code string
 	if provider == nil || len(state) != tokenLength || code == "" {
 		return localization.ErrInvalidSignIn
 	}
-	login, previous, err := a.readLogin(ctx, state, oauthPending)
-	if err != nil {
-		return err
-	}
-	if login.Provider != providerID {
+
+	db := a.services.DB.WithContext(ctx)
+	var login OAuthState
+	if err := db.Where("state = ? AND provider = ? AND phase = ? AND expires_at > ?", state, providerID, oauthPending, time.Now()).
+		First(&login).Error; err != nil {
 		return localization.ErrInvalidSignIn
 	}
-
-	serialized := login.Session
-	login.Session = ""
-	login.State = oauthClaimed
-	if err := a.saveLogin(ctx, state, login, previous); err != nil {
+	if err := transitionOAuth(db, state, oauthPending, map[string]any{"phase": oauthClaimed, "session": ""}); err != nil {
 		return err
 	}
 
-	user, err := exchange(provider, serialized, code)
+	user, err := exchange(provider, login.Session, code)
 	if err != nil {
 		return err
 	}
@@ -156,39 +119,39 @@ func (a *Auth) CompleteLogin(ctx context.Context, providerID, state, code string
 		return localization.ErrProvider.Base(errors.New("OAuth provider returned a user without an ID"))
 	}
 
-	// Reload after the provider exchange, which may outlast the claim.
-	login, previous, err = a.readLogin(ctx, state, oauthClaimed)
+	accountID, err := a.resolveOrCreateAccount(ctx, providerID, user)
 	if err != nil {
 		return err
-	}
-	if login.Provider != providerID {
-		return localization.ErrInvalidSignIn
 	}
 
-	login.AccountID, err = a.resolveOrCreateAccount(ctx, providerID, user)
-	if err != nil {
-		return err
+	expiresAt := login.ExpiresAt
+	if deadline := time.Now().Add(handoffTTL); !expiresAt.Before(deadline) {
+		expiresAt = deadline
 	}
-	login.State = oauthReady
-	if deadline := time.Now().Add(handoffTTL); !login.ExpiresAt.Before(deadline) {
-		login.ExpiresAt = deadline
-	}
-	return a.saveLogin(ctx, state, login, previous)
+	return transitionOAuth(db, state, oauthClaimed, map[string]any{
+		"phase":      oauthReady,
+		"account_id": accountID,
+		"expires_at": expiresAt,
+	})
 }
 
-// RedeemLogin consumes the handoff before creating a session.
+// RedeemLogin consumes the handoff before creating a PostgreSQL session.
 func (a *Auth) RedeemLogin(ctx context.Context, state, loginToken string) (LoginSession, error) {
 	if len(state) != tokenLength || len(loginToken) != tokenLength {
 		return LoginSession{}, localization.ErrInvalidSignIn
 	}
 
-	login, previous, err := a.readLogin(ctx, state, oauthReady)
-	if err != nil {
-		return LoginSession{}, err
-	}
-	proof := tokenHash(loginToken)
-	if subtle.ConstantTimeCompare([]byte(proof), []byte(login.TokenHash)) != 1 {
+	db := a.services.DB.WithContext(ctx)
+	var login OAuthState
+	if err := db.Where("state = ? AND phase = ? AND expires_at > ?", state, oauthReady, time.Now()).
+		First(&login).Error; err != nil {
 		return LoginSession{}, localization.ErrInvalidSignIn
+	}
+	if subtle.ConstantTimeCompare([]byte(tokenHash(loginToken)), []byte(login.TokenHash)) != 1 {
+		return LoginSession{}, localization.ErrInvalidSignIn
+	}
+	if err := transitionOAuth(db, state, oauthReady, map[string]any{"phase": oauthRedeemed}); err != nil {
+		return LoginSession{}, err
 	}
 
 	account, err := a.GetAccount(ctx, login.AccountID)
@@ -196,27 +159,14 @@ func (a *Auth) RedeemLogin(ctx context.Context, state, loginToken string) (Login
 		return LoginSession{}, err
 	}
 
-	// Only the request that consumes the handoff may issue a session.
-	redeemed := oauthState{State: oauthRedeemed, ExpiresAt: login.ExpiresAt}
-	if err := a.saveLogin(ctx, state, redeemed, previous); err != nil {
-		return LoginSession{}, err
-	}
-
 	token := newToken()
-	record := sessionRecord{
+	record := Session{
 		AccountID: account.ID,
-		ExpiresAt: time.Now().Add(sessionLifetime),
+		TokenHash: tokenHash(token),
+		EndsAt:    time.Now().Add(sessionLifetime),
 	}
-	raw, err := json.Marshal(record)
-	if err != nil {
+	if err := db.Create(&record).Error; err != nil {
 		return LoginSession{}, err
-	}
-	created, err := a.services.Redis.SetNX(ctx, sessionKey(tokenHash(token)), raw, sessionLifetime).Result()
-	if err != nil {
-		return LoginSession{}, err
-	}
-	if !created {
-		return LoginSession{}, localization.ErrInvalidSignIn
 	}
 
 	return LoginSession{ID: account.ID, Username: account.Username, Token: token}, nil
@@ -237,46 +187,31 @@ func (a *Auth) GetSessionAccount(ctx context.Context, token string) (Account, er
 		return Account{}, localization.ErrSessionNotFound
 	}
 
-	key := sessionKey(tokenHash(token))
-	record, _, err := services.ReadRedisJSON[sessionRecord](ctx, a.services.Redis, key, localization.ErrSessionNotFound)
+	var record Session
+	err := a.services.DB.WithContext(ctx).
+		Preload("Account").
+		Where("token_hash = ?", tokenHash(token)).
+		First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Account{}, localization.ErrSessionNotFound
+	}
 	if err != nil {
 		return Account{}, err
 	}
-	if !time.Now().Before(record.ExpiresAt) {
-		_ = a.services.Redis.Del(ctx, key).Err()
+	if !time.Now().Before(record.EndsAt) {
+		_ = a.services.DB.WithContext(ctx).Delete(&Session{}, "id = ?", record.ID).Error
 		return Account{}, localization.ErrSessionNotFound
 	}
 
-	return a.GetAccount(ctx, record.AccountID)
+	return record.Account, nil
 }
 
-// RevokeSession deletes a session from Redis.
+// RevokeSession deletes a session from PostgreSQL.
 func (a *Auth) RevokeSession(ctx context.Context, token string) error {
 	if len(token) != tokenLength {
 		return nil
 	}
-	return a.services.Redis.Del(ctx, sessionKey(tokenHash(token))).Err()
-}
-
-func (a *Auth) readLogin(ctx context.Context, state, phase string) (oauthState, []byte, error) {
-	login, previous, err := services.ReadRedisJSON[oauthState](ctx, a.services.Redis, oauthStateKey(state), localization.ErrInvalidSignIn)
-	if err != nil {
-		return oauthState{}, nil, err
-	}
-	if !time.Now().Before(login.ExpiresAt) || login.State != phase {
-		return oauthState{}, nil, localization.ErrInvalidSignIn
-	}
-	return login, previous, nil
-}
-
-func (a *Auth) saveLogin(ctx context.Context, state string, login oauthState, previous ...[]byte) error {
-	ttl := time.Until(login.ExpiresAt)
-	if ttl <= 0 {
-		return localization.ErrInvalidSignIn
-	}
-	err := services.WriteRedisJSON(ctx, a.services.Redis, oauthStateKey(state), login, ttl, previous...)
-	if errors.Is(err, services.ErrRedisValueChanged) {
-		return localization.ErrInvalidSignIn
-	}
-	return err
+	return a.services.DB.WithContext(ctx).
+		Where("token_hash = ?", tokenHash(token)).
+		Delete(&Session{}).Error
 }
