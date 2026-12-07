@@ -73,7 +73,6 @@ func (a *Auth) BeginLogin(ctx context.Context, providerID string) (LoginAttempt,
 	}
 
 	var pending oauthState
-	var previous []byte
 	var link, state, token string
 	var session goth.Session
 	var err error
@@ -98,7 +97,6 @@ func (a *Auth) BeginLogin(ctx context.Context, providerID string) (LoginAttempt,
 			return LoginAttempt{}, localization.ErrServerError.Base(fmt.Errorf("redis error: %w", err))
 		}
 		if ok {
-			previous = raw
 			break
 		}
 
@@ -122,7 +120,7 @@ func (a *Auth) BeginLogin(ctx context.Context, providerID string) (LoginAttempt,
 	pending.State = oauthPending
 	pending.ExpiresAt = time.Now().Add(oauthTTL)
 	pending.Session = session.Marshal()
-	if err := a.saveLogin(ctx, state, pending, previous); err != nil {
+	if err := a.saveLogin(ctx, state, pending); err != nil {
 		return LoginAttempt{}, err
 	}
 
