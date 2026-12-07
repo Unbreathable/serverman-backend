@@ -19,7 +19,7 @@ func Start() {
 	svcs := services.Connect()
 	defer svcs.Redis.Close()
 
-	_, err := auth.New(svcs)
+	_, err := auth.New(svcs, auth.NewGitHubProvider)
 	if err != nil {
 		lutil.Fatal(log, "Could not initialize auth service", "err", err)
 		return

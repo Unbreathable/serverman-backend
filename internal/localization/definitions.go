@@ -97,8 +97,7 @@ type errorResponse struct {
 
 // ErrorHandler is a Fiber ErrorHandler that serializes TranslateErrors and hides unexpected internal errors.
 func ErrorHandler(c *fiber.Ctx, err error) error {
-	var tErr TranslateError
-	if errors.As(err, &tErr) {
+	if tErr, ok := errors.AsType[TranslateError](err); ok {
 		if tErr.Status() >= fiber.StatusInternalServerError {
 			log.Error("Request failed", "path", c.Path(), "error", tErr.Message(), "cause", tErr.Unwrap())
 		}
@@ -108,8 +107,7 @@ func ErrorHandler(c *fiber.Ctx, err error) error {
 		})
 	}
 
-	var fErr *fiber.Error
-	if errors.As(err, &fErr) {
+	if fErr, ok := errors.AsType[*fiber.Error](err); ok {
 		if fErr.Code == fiber.StatusNotFound {
 			return c.Status(fiber.StatusNotFound).JSON(errorResponse{
 				Error: ErrNotFound.Message(),

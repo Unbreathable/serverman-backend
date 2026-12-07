@@ -2,12 +2,12 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 
 	"github.com/Unbreathable/serverman-backend/internal/localization"
+	"github.com/Unbreathable/serverman-backend/internal/services"
 	"github.com/google/uuid"
 	"github.com/markbates/goth"
 	"github.com/redis/go-redis/v9"
@@ -15,8 +15,8 @@ import (
 
 // ProviderLink represents a linked OAuth provider stored on an account.
 type ProviderLink struct {
-	Provider       string `json:"provider"`
-	ProviderUserID string `json:"provider_user_id"`
+	Provider string `json:"provider"`
+	Secret   string `json:"secret"`
 }
 
 // Account is the main account record stored as a single JSON document in Redis.
@@ -28,19 +28,12 @@ type Account struct {
 
 // GetAccount loads an account by its ID.
 func (a *Auth) GetAccount(ctx context.Context, accountID string) (Account, error) {
-	raw, err := a.services.Redis.Get(ctx, accountKey(accountID)).Bytes()
-	if errors.Is(err, redis.Nil) {
-		return Account{}, localization.ErrAccountNotFound
-	}
-	if err != nil {
-		return Account{}, err
-	}
+	account, _, err := a.readAccount(ctx, accountID)
+	return account, err
+}
 
-	var account Account
-	if err := json.Unmarshal(raw, &account); err != nil {
-		return Account{}, err
-	}
-	return account, nil
+func (a *Auth) readAccount(ctx context.Context, accountID string) (Account, []byte, error) {
+	return services.ReadRedisJSON[Account](ctx, a.services.Redis, accountKey(accountID), localization.ErrAccountNotFound)
 }
 
 // GetAccountByProvider resolves an account through its provider lookup key.
@@ -67,7 +60,7 @@ func (a *Auth) ListProviders(ctx context.Context, accountID string) ([]ProviderL
 
 // LinkProvider attaches a new provider identity to an existing account and creates the provider lookup key.
 func (a *Auth) LinkProvider(ctx context.Context, accountID, provider, providerUserID string) (Account, error) {
-	account, err := a.GetAccount(ctx, accountID)
+	account, previous, err := a.readAccount(ctx, accountID)
 	if err != nil {
 		return Account{}, err
 	}
@@ -89,11 +82,10 @@ func (a *Auth) LinkProvider(ctx context.Context, accountID, provider, providerUs
 	}
 
 	account.Providers = append(account.Providers, ProviderLink{
-		Provider:       provider,
-		ProviderUserID: providerUserID,
+		Provider: provider,
+		Secret:   providerUserID,
 	})
-	if err := a.saveAccount(ctx, account); err != nil {
-		_ = a.services.Redis.Del(ctx, pKey).Err()
+	if err := a.saveAccount(ctx, account, []string{pKey}, previous); err != nil {
 		return Account{}, err
 	}
 
@@ -102,7 +94,7 @@ func (a *Auth) LinkProvider(ctx context.Context, accountID, provider, providerUs
 
 // UnlinkProvider removes a provider from an account and deletes its provider lookup key.
 func (a *Auth) UnlinkProvider(ctx context.Context, accountID, provider string) (Account, error) {
-	account, err := a.GetAccount(ctx, accountID)
+	account, previous, err := a.readAccount(ctx, accountID)
 	if err != nil {
 		return Account{}, err
 	}
@@ -120,10 +112,10 @@ func (a *Auth) UnlinkProvider(ctx context.Context, accountID, provider string) (
 	removed := account.Providers[idx]
 	account.Providers = slices.Delete(account.Providers, idx, idx+1)
 
-	if err := a.saveAccount(ctx, account); err != nil {
+	if err := a.saveAccount(ctx, account, nil, previous); err != nil {
 		return Account{}, err
 	}
-	if err := a.services.Redis.Del(ctx, providerKey(removed.Provider, removed.ProviderUserID)).Err(); err != nil {
+	if err := a.services.Redis.Del(ctx, providerKey(removed.Provider, removed.Secret)).Err(); err != nil {
 		return Account{}, err
 	}
 
@@ -132,12 +124,12 @@ func (a *Auth) UnlinkProvider(ctx context.Context, accountID, provider string) (
 
 // UpdateUsername changes an account's username while keeping username uniqueness.
 func (a *Auth) UpdateUsername(ctx context.Context, accountID, username string) (Account, error) {
-	username = strings.TrimSpace(strings.ToLower(username))
+	username = normalizeUsername(username)
 	if username == "" {
 		return Account{}, localization.ErrInvalidUsername
 	}
 
-	account, err := a.GetAccount(ctx, accountID)
+	account, previous, err := a.readAccount(ctx, accountID)
 	if err != nil {
 		return Account{}, err
 	}
@@ -156,8 +148,7 @@ func (a *Auth) UpdateUsername(ctx context.Context, accountID, username string) (
 
 	oldKey := usernameKey(account.Username)
 	account.Username = username
-	if err := a.saveAccount(ctx, account); err != nil {
-		_ = a.services.Redis.Del(ctx, newKey).Err()
+	if err := a.saveAccount(ctx, account, []string{newKey}, previous); err != nil {
 		return Account{}, err
 	}
 	_ = a.services.Redis.Del(ctx, oldKey).Err()
@@ -175,7 +166,7 @@ func (a *Auth) DeleteAccount(ctx context.Context, accountID string) error {
 	keys := make([]string, 0, len(account.Providers)+2)
 	keys = append(keys, accountKey(account.ID), usernameKey(account.Username))
 	for _, link := range account.Providers {
-		keys = append(keys, providerKey(link.Provider, link.ProviderUserID))
+		keys = append(keys, providerKey(link.Provider, link.Secret))
 	}
 
 	return a.services.Redis.Del(ctx, keys...).Err()
@@ -201,7 +192,7 @@ func (a *Auth) resolveOrCreateAccount(ctx context.Context, provider string, user
 		return a.services.Redis.Get(ctx, pKey).Result()
 	}
 
-	username, err := a.claimUsername(ctx, id, strings.TrimSpace(strings.ToLower(user.NickName)))
+	username, err := a.claimUsername(ctx, id, normalizeUsername(user.NickName))
 	if err != nil {
 		_ = a.services.Redis.Del(ctx, pKey).Err()
 		return "", err
@@ -212,13 +203,12 @@ func (a *Auth) resolveOrCreateAccount(ctx context.Context, provider string, user
 		Username: username,
 		Providers: []ProviderLink{
 			{
-				Provider:       provider,
-				ProviderUserID: user.UserID,
+				Provider: provider,
+				Secret:   user.UserID,
 			},
 		},
 	}
-	if err := a.saveAccount(ctx, account); err != nil {
-		_ = a.services.Redis.Del(ctx, pKey, usernameKey(username)).Err()
+	if err := a.saveAccount(ctx, account, []string{pKey, usernameKey(username)}); err != nil {
 		return "", err
 	}
 
@@ -244,10 +234,15 @@ func (a *Auth) claimUsername(ctx context.Context, accountID, preferred string) (
 	return fallback, nil
 }
 
-func (a *Auth) saveAccount(ctx context.Context, account Account) error {
-	raw, err := json.Marshal(account)
-	if err != nil {
-		return err
+func normalizeUsername(username string) string {
+	return strings.TrimSpace(strings.ToLower(username))
+}
+
+// saveAccount releases newly reserved lookup keys if the account write fails.
+func (a *Auth) saveAccount(ctx context.Context, account Account, reservedKeys []string, previous ...[]byte) error {
+	err := services.WriteRedisJSON(ctx, a.services.Redis, accountKey(account.ID), account, 0, previous...)
+	if err != nil && len(reservedKeys) > 0 {
+		_ = a.services.Redis.Del(ctx, reservedKeys...).Err()
 	}
-	return a.services.Redis.Set(ctx, accountKey(account.ID), raw, 0).Err()
+	return err
 }

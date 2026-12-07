@@ -14,7 +14,7 @@ func BuildMagicConfig() magic.Config {
 	return magic.Config{
 		AppName: "serverman-backend",
 		PlanDeployment: func(ctx *mconfig.Context) {
-			cache := redis.NewDriver("redis:8")
+			cache := redis.NewDriver("redis:8.8.0")
 			storage := seaweedfs.NewDriver("chrislusf/seaweedfs:4.41")
 			ctx.Register(cache)
 			ctx.Register(storage)
