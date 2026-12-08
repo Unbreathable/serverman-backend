@@ -165,7 +165,13 @@ func (a *Auth) RedeemLogin(ctx context.Context, state, loginToken string) (Login
 		TokenHash: tokenHash(token),
 		EndsAt:    time.Now().Add(sessionLifetime),
 	}
-	if err := db.Create(&record).Error; err != nil {
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("account_id = ?", account.ID).Delete(&Session{}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&record).Error
+	})
+	if err != nil {
 		return LoginSession{}, err
 	}
 
