@@ -1,11 +1,11 @@
 github.com/Liphium/lutil v1.0.1 h1:qEbBMkKhm7959uGEy95g1Sul+W7RB0A8uB93knz02SM=
 github.com/Liphium/lutil v1.0.1/go.mod h1:j/j6fjZAkwNW44o2VfzusVl/k+1QITEEe3STxbJs+BE=
-github.com/Liphium/magic/pkg/databases/postgres v1.1.1 h1:F24pZM61lMATqjHxal+QGHU4jzb8HAES+WBpGDPCC4w=
-github.com/Liphium/magic/pkg/databases/postgres v1.1.1/go.mod h1:LZJQD67Ys5EhCXOlbuCF7vWJX00WEHbxopw2n3AmIEE=
-github.com/Liphium/magic/pkg/services/seaweedfs v1.0.1 h1:riw6PVATSQHmSRMhSx9NwFUYZcmHYSEaf/vBKFlCoY8=
-github.com/Liphium/magic/pkg/services/seaweedfs v1.0.1/go.mod h1:ERw9f6qO4e3gpglrmR0sEUe4R5tTkkfHEakcyHKSIeE=
-github.com/Liphium/magic/v4 v4.1.0 h1:MVxcnOCQ9MqG2cH3ZYjvL3QKdf5qmIpkuql12vCOA1A=
-github.com/Liphium/magic/v4 v4.1.0/go.mod h1:pKaSWpUzG9q3KHNNCjRklG4N9K1eDf8+Jm9l8kKxDlA=
+github.com/Liphium/magic/pkg/databases/postgres v1.2.0 h1:Zq4FtlCt2m8Vv2xv/xnb4c05RVsBTw7WitWAmhtbnrA=
+github.com/Liphium/magic/pkg/databases/postgres v1.2.0/go.mod h1:/QgauAGPbO44sIwGo+ujIBowtz9/UcrT56pu5MblnEc=
+github.com/Liphium/magic/pkg/services/seaweedfs v1.1.0 h1:Hv1DjaxdOEhCdIMJg0N4AeUeVH0d0NzmsJ1FhApBwRE=
+github.com/Liphium/magic/pkg/services/seaweedfs v1.1.0/go.mod h1:F2Pb+jdHEiTGLsn46rkRZZ9mgR+bA3O/JfOm13JhQX4=
+github.com/Liphium/magic/v4 v4.2.0 h1:eEHuuZacUzzApb7/dN8qSbJJcJv8zd0rTsMUxyIXT+s=
+github.com/Liphium/magic/v4 v4.2.0/go.mod h1:pKaSWpUzG9q3KHNNCjRklG4N9K1eDf8+Jm9l8kKxDlA=
 github.com/MakeNowJust/heredoc v1.0.0 h1:cXCdzVdstXyiTqTvfqk9SDHpKNjxuom+DOlyEeQ4pzQ=
 github.com/MakeNowJust/heredoc v1.0.0/go.mod h1:mG5amYoWBHf8vpLOuehzbGGw0EHxpZZ6lCpQ4fNJ8LE=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=

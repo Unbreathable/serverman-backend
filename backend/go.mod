@@ -4,9 +4,9 @@ go 1.27.4
 
 require (
 	github.com/Liphium/lutil v1.0.1
-	github.com/Liphium/magic/pkg/databases/postgres v1.1.1
-	github.com/Liphium/magic/pkg/services/seaweedfs v1.0.1
-	github.com/Liphium/magic/v4 v4.1.0
+	github.com/Liphium/magic/pkg/databases/postgres v1.2.0
+	github.com/Liphium/magic/pkg/services/seaweedfs v1.1.0
+	github.com/Liphium/magic/v4 v4.2.0
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.7
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
