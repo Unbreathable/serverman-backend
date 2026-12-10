@@ -2,9 +2,10 @@ package localization
 
 import (
 	"errors"
+	"net/http"
 
 	"github.com/Liphium/lutil"
-	"github.com/gofiber/fiber/v2"
+	"github.com/labstack/echo/v4"
 )
 
 var log = lutil.NewLogger("localization")
@@ -54,7 +55,7 @@ func (t TranslateError) WithContext(context ContextMap) TranslateError {
 // Status returns the HTTP status code for this error.
 func (t TranslateError) Status() int {
 	if t.status == 0 {
-		return fiber.StatusInternalServerError
+		return http.StatusInternalServerError
 	}
 	return t.status
 }
@@ -95,31 +96,44 @@ type errorResponse struct {
 	Context ContextMap `json:"context,omitempty"`
 }
 
-// ErrorHandler is a Fiber ErrorHandler that serializes TranslateErrors and hides unexpected internal errors.
-func ErrorHandler(c *fiber.Ctx, err error) error {
+// ErrorHandler is an Echo HTTPErrorHandler that serializes TranslateErrors and hides unexpected internal errors.
+func ErrorHandler(err error, c echo.Context) {
+	if c.Response().Committed {
+		return
+	}
+
 	if tErr, ok := errors.AsType[TranslateError](err); ok {
-		if tErr.Status() >= fiber.StatusInternalServerError {
+		if tErr.Status() >= http.StatusInternalServerError {
 			log.Error("Request failed", "path", c.Path(), "error", tErr.Message(), "cause", tErr.Unwrap())
 		}
-		return c.Status(tErr.Status()).JSON(errorResponse{
+		sendError(c, tErr.Status(), errorResponse{
 			Error:   tErr.Message(),
 			Context: tErr.Context(),
 		})
+		return
 	}
 
-	if fErr, ok := errors.AsType[*fiber.Error](err); ok {
-		if fErr.Code == fiber.StatusNotFound {
-			return c.Status(fiber.StatusNotFound).JSON(errorResponse{
+	if hErr, ok := errors.AsType[*echo.HTTPError](err); ok {
+		if hErr.Code == http.StatusNotFound {
+			sendError(c, http.StatusNotFound, errorResponse{
 				Error: ErrNotFound.Message(),
 			})
+			return
 		}
-		return c.Status(fErr.Code).JSON(errorResponse{
+		sendError(c, hErr.Code, errorResponse{
 			Error: ErrInvalidRequest.Message(),
 		})
+		return
 	}
 
 	log.Error("Unhandled request error", "path", c.Path(), "err", err)
-	return c.Status(ErrServerError.Status()).JSON(errorResponse{
+	sendError(c, ErrServerError.Status(), errorResponse{
 		Error: ErrServerError.Message(),
 	})
+}
+
+func sendError(c echo.Context, status int, resp errorResponse) {
+	if err := c.JSON(status, resp); err != nil {
+		log.Error("Failed to write error response", "path", c.Path(), "err", err)
+	}
 }

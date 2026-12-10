@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
-	"github.com/gofiber/fiber/v2"
+	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,32 +22,39 @@ func TestTranslateErrorIsAndUnwrap(t *testing.T) {
 }
 
 func TestErrorHandler(t *testing.T) {
-	app := fiber.New(fiber.Config{
-		ErrorHandler: localization.ErrorHandler,
-	})
+	e := echo.New()
+	e.HTTPErrorHandler = localization.ErrorHandler
 
-	app.Get("/localized", func(c *fiber.Ctx) error {
+	e.GET("/localized", func(c echo.Context) error {
 		return localization.ErrUsernameTaken.WithContext(localization.ContextMap{"username": "julian"})
 	})
-	app.Get("/internal", func(c *fiber.Ctx) error {
+	e.GET("/internal", func(c echo.Context) error {
 		return errors.New("secret db error")
 	})
 
-	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/localized", nil))
-	require.NoError(t, err)
-	require.Equal(t, fiber.StatusConflict, resp.StatusCode)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/localized", nil))
+	require.Equal(t, http.StatusConflict, rec.Code)
 
 	var body map[string]any
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&body))
 	require.Equal(t, "auth.username_taken", body["error"])
 	require.Equal(t, map[string]any{"username": "julian"}, body["context"])
 
-	resp, err = app.Test(httptest.NewRequest(http.MethodGet, "/internal", nil))
-	require.NoError(t, err)
-	require.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
+	rec = httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/internal", nil))
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
 
 	body = nil
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&body))
 	require.Equal(t, "server.error", body["error"])
 	require.NotContains(t, body, "context")
+
+	rec = httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing", nil))
+	require.Equal(t, http.StatusNotFound, rec.Code)
+
+	body = nil
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&body))
+	require.Equal(t, "request.not_found", body["error"])
 }

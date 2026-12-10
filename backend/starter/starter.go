@@ -2,6 +2,7 @@ package starter
 
 import (
 	"net"
+	"net/http"
 	"os"
 
 	"github.com/Liphium/lutil"
@@ -9,12 +10,12 @@ import (
 	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/services"
-	"github.com/gofiber/fiber/v2"
+	"github.com/labstack/echo/v4"
 )
 
 var log = lutil.NewLogger("starter")
 
-// Start connects application services and serves the Fiber HTTP app.
+// Start connects application services and serves the Echo HTTP app.
 func Start() {
 	svcs := services.Connect()
 
@@ -24,13 +25,13 @@ func Start() {
 		return
 	}
 
-	app := fiber.New(fiber.Config{
-		DisableStartupMessage: true,
-		ErrorHandler:          localization.ErrorHandler,
-	})
+	e := echo.New()
+	e.HideBanner = true
+	e.HidePort = true
+	e.HTTPErrorHandler = localization.ErrorHandler
 
-	app.Get("/health", func(c *fiber.Ctx) error {
-		return c.SendStatus(fiber.StatusOK)
+	e.GET("/health", func(c echo.Context) error {
+		return c.NoContent(http.StatusOK)
 	})
 
 	port := os.Getenv("PORT")
@@ -41,7 +42,7 @@ func Start() {
 	addr := net.JoinHostPort(os.Getenv("LISTEN"), port)
 	served := make(chan error, 1)
 	go func() {
-		served <- app.Listen(addr)
+		served <- e.Start(addr)
 	}()
 
 	log.Info("Started listening", "address", addr)
