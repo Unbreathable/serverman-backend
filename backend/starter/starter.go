@@ -6,9 +6,9 @@ import (
 
 	"github.com/Liphium/lutil"
 	"github.com/Liphium/magic/v4"
-	"github.com/Unbreathable/serverman-backend/internal/auth"
-	"github.com/Unbreathable/serverman-backend/internal/localization"
-	"github.com/Unbreathable/serverman-backend/internal/services"
+	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
+	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
+	"github.com/Unbreathable/serverman-backend/backend/internal/services"
 	"github.com/gofiber/fiber/v2"
 )
 

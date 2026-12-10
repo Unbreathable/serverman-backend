@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Unbreathable/serverman-backend/internal/localization"
+	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/google/uuid"
 	"github.com/markbates/goth"
 	"gorm.io/gorm"

@@ -8,8 +8,8 @@ import (
 	"os"
 
 	"github.com/Liphium/lutil"
-	"github.com/Unbreathable/serverman-backend/internal/localization"
-	"github.com/Unbreathable/serverman-backend/internal/services"
+	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
+	"github.com/Unbreathable/serverman-backend/backend/internal/services"
 	"github.com/markbates/goth"
 )
 

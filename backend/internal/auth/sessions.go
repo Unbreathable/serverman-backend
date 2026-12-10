@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Unbreathable/serverman-backend/internal/localization"
+	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"gorm.io/gorm"
 )
 

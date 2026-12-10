@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Unbreathable/serverman-backend/internal/localization"
+	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/gofiber/fiber/v2"
 	"github.com/stretchr/testify/require"
 )

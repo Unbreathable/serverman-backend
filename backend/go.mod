@@ -1,4 +1,4 @@
-module github.com/Unbreathable/serverman-backend
+module github.com/Unbreathable/serverman-backend/backend
 
 go 1.27.4
 

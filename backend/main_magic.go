@@ -4,7 +4,7 @@ package main
 
 import (
 	"github.com/Liphium/magic/v4"
-	"github.com/Unbreathable/serverman-backend/starter"
+	"github.com/Unbreathable/serverman-backend/backend/starter"
 )
 
 func main() {
