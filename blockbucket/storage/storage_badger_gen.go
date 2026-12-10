@@ -14,13 +14,8 @@ func (z *FileMeta) DecodeMsg(dc *msgp.Reader) (err error) {
 		err = msgp.WrapError(err)
 		return
 	}
-	if zb0001 != 4 {
-		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
-		return
-	}
-	z.Finished, err = dc.ReadBool()
-	if err != nil {
-		err = msgp.WrapError(err, "Finished")
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
 		return
 	}
 	z.Chunks, err = dc.ReadInt32()
@@ -28,7 +23,7 @@ func (z *FileMeta) DecodeMsg(dc *msgp.Reader) (err error) {
 		err = msgp.WrapError(err, "Chunks")
 		return
 	}
-	z.Version, err = dc.ReadInt32()
+	z.Version, err = dc.ReadInt64()
 	if err != nil {
 		err = msgp.WrapError(err, "Version")
 		return
@@ -42,15 +37,10 @@ func (z *FileMeta) DecodeMsg(dc *msgp.Reader) (err error) {
 }
 
 // EncodeMsg implements msgp.Encodable
-func (z *FileMeta) EncodeMsg(en *msgp.Writer) (err error) {
-	// array header, size 4
-	err = en.Append(0x94)
+func (z FileMeta) EncodeMsg(en *msgp.Writer) (err error) {
+	// array header, size 3
+	err = en.Append(0x93)
 	if err != nil {
-		return
-	}
-	err = en.WriteBool(z.Finished)
-	if err != nil {
-		err = msgp.WrapError(err, "Finished")
 		return
 	}
 	err = en.WriteInt32(z.Chunks)
@@ -58,7 +48,7 @@ func (z *FileMeta) EncodeMsg(en *msgp.Writer) (err error) {
 		err = msgp.WrapError(err, "Chunks")
 		return
 	}
-	err = en.WriteInt32(z.Version)
+	err = en.WriteInt64(z.Version)
 	if err != nil {
 		err = msgp.WrapError(err, "Version")
 		return
@@ -72,13 +62,12 @@ func (z *FileMeta) EncodeMsg(en *msgp.Writer) (err error) {
 }
 
 // MarshalMsg implements msgp.Marshaler
-func (z *FileMeta) MarshalMsg(b []byte) (o []byte, err error) {
+func (z FileMeta) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 4
-	o = append(o, 0x94)
-	o = msgp.AppendBool(o, z.Finished)
+	// array header, size 3
+	o = append(o, 0x93)
 	o = msgp.AppendInt32(o, z.Chunks)
-	o = msgp.AppendInt32(o, z.Version)
+	o = msgp.AppendInt64(o, z.Version)
 	o = msgp.AppendInt64(o, z.Size)
 	return
 }
@@ -91,13 +80,8 @@ func (z *FileMeta) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err)
 		return
 	}
-	if zb0001 != 4 {
-		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
-		return
-	}
-	z.Finished, bts, err = msgp.ReadBoolBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "Finished")
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
 		return
 	}
 	z.Chunks, bts, err = msgp.ReadInt32Bytes(bts)
@@ -105,7 +89,7 @@ func (z *FileMeta) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Chunks")
 		return
 	}
-	z.Version, bts, err = msgp.ReadInt32Bytes(bts)
+	z.Version, bts, err = msgp.ReadInt64Bytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Version")
 		return
@@ -120,7 +104,7 @@ func (z *FileMeta) UnmarshalMsg(bts []byte) (o []byte, err error) {
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
-func (z *FileMeta) Msgsize() (s int) {
-	s = 1 + msgp.BoolSize + msgp.Int32Size + msgp.Int32Size + msgp.Int64Size
+func (z FileMeta) Msgsize() (s int) {
+	s = 1 + msgp.Int32Size + msgp.Int64Size + msgp.Int64Size
 	return
 }
