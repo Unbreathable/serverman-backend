@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/Liphium/magic/pkg/databases/postgres"
-	"github.com/Liphium/magic/pkg/services/seaweedfs"
 	"github.com/Liphium/magic/v4"
 	"github.com/Liphium/magic/v4/mconfig"
 )
@@ -15,9 +14,7 @@ func BuildMagicConfig() magic.Config {
 		AppName: "serverman-backend",
 		PlanDeployment: func(ctx *mconfig.Context) {
 			pg := postgres.NewDriver("postgres:18").NewDatabase("serverman")
-			storage := seaweedfs.NewDriver("chrislusf/seaweedfs:4.41")
 			ctx.Register(pg)
-			ctx.Register(storage)
 
 			port := ctx.ValuePort(8080)
 			ctx.WithEnvironment(mconfig.Environment{
@@ -34,11 +31,6 @@ func BuildMagicConfig() magic.Config {
 				"POSTGRES_PASSWORD": pg.Password(),
 				"POSTGRES_DB":       mconfig.ValueStatic("serverman"),
 				"POSTGRES_SSLMODE":  mconfig.ValueStatic("disable"),
-
-				"S3_HOST":       storage.Host(ctx),
-				"S3_PORT":       storage.Port(ctx),
-				"S3_ACCESS_KEY": storage.AccessKey(),
-				"S3_SECRET_KEY": storage.SecretKey(),
 			})
 
 			_ = ctx.LoadSecretsToEnvironment(".env")
