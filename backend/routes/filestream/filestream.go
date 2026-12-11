@@ -8,6 +8,10 @@ import (
 	"github.com/Liphium/neoroute/v2"
 )
 
+// For now:
+// - Connecting should create a new server directory based on a variable in the path
+// - Only one connection to the same directory should be possible (multiple instances ignored)
+
 var log = lutil.NewLogger("filestream")
 
 func CreateTransporter() (http.HandlerFunc, *websocket_transporter.Transporter[neoroute.NoData]) {

@@ -14,6 +14,7 @@ const (
 	OperationCreate Operation = iota + 1
 	OperationUpdate
 	OperationDelete
+	OperationOverwrite
 )
 
 //go:generate msgp
