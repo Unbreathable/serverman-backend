@@ -4,15 +4,14 @@ import (
 	"net/http"
 
 	"github.com/Unbreathable/serverman-backend/backend/internal"
-	"github.com/Unbreathable/serverman-backend/backend/routes/filestream"
+	"github.com/Unbreathable/serverman-backend/backend/routes/servers"
 	"github.com/labstack/echo/v4"
 )
 
 func SetupRoutes(ctx internal.RouteContext, g *echo.Group) {
 
-	// Filestream transporter
-	hook, _ := filestream.CreateTransporter()
-	g.POST("/filestream", echo.WrapHandler(hook))
+	// Server routes (filestream WebSocket transporter + HTTP blob download)
+	servers.SetupRoutes(g.Group("/servers"))
 
 	// Health check
 	g.GET("/health", func(c echo.Context) error {

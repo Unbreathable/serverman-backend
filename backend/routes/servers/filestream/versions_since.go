@@ -11,7 +11,7 @@ import (
 func VersionsSince(ctx *neoroute.ResCtx[Data, *blockbucket.VersionsSinceResponse], req blockbucket.VersionsSinceRequest) error {
 	data := ctx.Session().Data()
 
-	versions, err := data.vm.Since(req.Since)
+	versions, err := data.VM.Since(req.Since)
 	if err != nil {
 		return fmt.Errorf("failed to get versions since %d: %w", req.Since, err)
 	}

@@ -11,7 +11,7 @@ import (
 func VersionsAll(ctx *neoroute.ResCtx[Data, *blockbucket.VersionsSinceResponse]) error {
 	data := ctx.Session().Data()
 
-	versions, _, err := data.vm.LatestVersions()
+	versions, _, err := data.VM.LatestVersions()
 	if err != nil {
 		return fmt.Errorf("get versions: %w", err)
 	}

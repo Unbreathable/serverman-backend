@@ -11,8 +11,9 @@ import (
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/services"
 	"github.com/Unbreathable/serverman-backend/backend/routes"
-	"github.com/Unbreathable/serverman-backend/backend/routes/filestream"
+	"github.com/Unbreathable/serverman-backend/backend/routes/servers/filestream"
 	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
 )
 
 var log = lutil.NewLogger("starter")
@@ -27,6 +28,7 @@ func Start() {
 	e.HideBanner = true
 	e.HidePort = true
 	e.HTTPErrorHandler = localization.EchoErrorHandler
+	e.Use(middleware.CORS())
 
 	ctx := internal.RouteContext{
 		Services: svcs,
@@ -57,7 +59,7 @@ func Start() {
 
 // doSchemaGeneration generates the schema for Neoroute and exits or just does nothing basically.
 func doSchemaGeneration() {
-	_, transporter := filestream.CreateTransporter()
+	_, transporter := filestream.CreateTransporter(nil)
 
 	g := neoschema.NewGenerator()
 	g.Transporter("fileStream", transporter)
