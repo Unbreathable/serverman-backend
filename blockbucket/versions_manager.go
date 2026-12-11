@@ -93,7 +93,7 @@ func (vm *VersionManager) Update(objectId string, hash string, size int64) (Vers
 			return fmt.Errorf("update object: %w", res.Error)
 		}
 		if res.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
+			return ErrNotFound
 		}
 
 		return nil
@@ -116,7 +116,7 @@ func (vm *VersionManager) Delete(objectId string) (Version, error) {
 			return fmt.Errorf("delete object: %w", res.Error)
 		}
 		if res.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
+			return ErrNotFound
 		}
 
 		if err := tx.Create(&version).Error; err != nil {

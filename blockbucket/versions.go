@@ -1,12 +1,15 @@
 package versions
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
+
+var ErrNotFound = errors.New("object not found")
 
 type Operation uint8
 

@@ -6,7 +6,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 func newTestVersionManager(t *testing.T) *VersionManager {
@@ -87,10 +86,10 @@ func TestVersionManagerNotFoundErrors(t *testing.T) {
 	vm := newTestVersionManager(t)
 
 	_, err := vm.Update("missing", "hash", 10)
-	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.ErrorIs(t, err, ErrNotFound)
 
 	_, err = vm.Delete("missing")
-	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.ErrorIs(t, err, ErrNotFound)
 
 	// Failed update/delete should not leave orphan versions behind
 	since, err := vm.Since(0)
@@ -273,8 +272,14 @@ func TestVersionManagerImport(t *testing.T) {
 	assert.Equal(t, vb2.Seq, objByID["b"].LatestSeq)
 
 	// Old versions of "a" before the overwrite were deleted from client history
+	allClient, err := client.Since(0)
+	require.NoError(t, err)
 	var aVersions []Version
-	require.NoError(t, client.db.Where("object_id = ?", "a").Find(&aVersions).Error)
+	for _, v := range allClient {
+		if v.ObjectId == "a" {
+			aVersions = append(aVersions, v)
+		}
+	}
 	require.Len(t, aVersions, 1)
 	assert.Equal(t, "ha3", aVersions[0].Hash)
 }
