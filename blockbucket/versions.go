@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
+	bolt "go.etcd.io/bbolt"
 )
 
 var ErrNotFound = errors.New("object not found")
@@ -24,8 +23,8 @@ const (
 
 //msgp:tuple Version
 type Version struct {
-	Seq       int64     `json:"seq" msg:"seq" gorm:"primaryKey;autoIncrement;index:idx_object_seq,priority:2"`
-	ObjectId  string    `json:"object_id" msg:"object_id" gorm:"index:idx_object_seq,priority:1"`
+	Seq       int64     `json:"seq" msg:"seq"`
+	ObjectId  string    `json:"object_id" msg:"object_id"`
 	Operation Operation `json:"operation" msg:"operation"`
 	Hash      string    `json:"hash" msg:"hash"`
 	Size      int64     `json:"size" msg:"size"`
@@ -34,7 +33,7 @@ type Version struct {
 
 //msgp:ignore Object
 type Object struct {
-	ObjectId  string    `json:"object_id" gorm:"primaryKey"`
+	ObjectId  string    `json:"object_id"`
 	LatestSeq int64     `json:"latest_seq"`
 	Hash      string    `json:"hash"`
 	Size      int64     `json:"size"`
@@ -42,26 +41,29 @@ type Object struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-func Open(path string) (*gorm.DB, error) {
-	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+var (
+	bucketVersions    = []byte("versions")
+	bucketObjects     = []byte("objects")
+	bucketObjVersions = []byte("obj_versions")
+)
+
+func Open(path string) (*bolt.DB, error) {
+	db, err := bolt.Open(path, 0600, &bolt.Options{Timeout: 5 * time.Second})
 	if err != nil {
-		return nil, fmt.Errorf("open sqlite: %w", err)
+		return nil, fmt.Errorf("open bbolt: %w", err)
 	}
 
-	pragmas := []string{
-		"PRAGMA journal_mode=WAL;",
-		"PRAGMA synchronous=NORMAL;",
-		"PRAGMA busy_timeout=5000;",
-		"PRAGMA foreign_keys=ON;",
-	}
-	for _, p := range pragmas {
-		if err := db.Exec(p).Error; err != nil {
-			return nil, fmt.Errorf("exec %q: %w", p, err)
+	err = db.Update(func(tx *bolt.Tx) error {
+		for _, name := range [][]byte{bucketVersions, bucketObjects, bucketObjVersions} {
+			if _, err := tx.CreateBucketIfNotExists(name); err != nil {
+				return fmt.Errorf("create bucket %q: %w", name, err)
+			}
 		}
-	}
-
-	if err := db.AutoMigrate(&Version{}, &Object{}); err != nil {
-		return nil, fmt.Errorf("auto migrate: %w", err)
+		return nil
+	})
+	if err != nil {
+		_ = db.Close()
+		return nil, err
 	}
 
 	return db, nil
