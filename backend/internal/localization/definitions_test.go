@@ -23,7 +23,7 @@ func TestTranslateErrorIsAndUnwrap(t *testing.T) {
 
 func TestErrorHandler(t *testing.T) {
 	e := echo.New()
-	e.HTTPErrorHandler = localization.ErrorHandler
+	e.HTTPErrorHandler = localization.EchoErrorHandler
 
 	e.GET("/localized", func(c echo.Context) error {
 		return localization.ErrUsernameTaken.WithContext(localization.ContextMap{"username": "julian"})

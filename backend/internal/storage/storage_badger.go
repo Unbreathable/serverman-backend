@@ -71,7 +71,8 @@ func NewBadgerStorage(dir string) (*BadgerStorage, error) {
 		WithLogger(nil).
 		WithCompression(options.None).
 		WithValueThreshold(1024).
-		WithValueLogFileSize(64 << 20) // Lower size, can increase dynamically anyway
+		WithValueLogFileSize(64 << 20). // Lower size, can increase dynamically anyway
+		WithSyncWrites(true)
 
 	db, err := badger.Open(opts)
 	if err != nil {
@@ -204,6 +205,15 @@ func (b *BadgerStorage) Put(key string, r io.Reader) error {
 	})
 }
 
+func unmarshalMeta(item *badger.Item) (FileMeta, error) {
+	var meta FileMeta
+	err := item.Value(func(val []byte) error {
+		_, err := meta.UnmarshalMsg(val)
+		return err
+	})
+	return meta, err
+}
+
 func (b *BadgerStorage) getMeta(key string) (FileMeta, error) {
 	var meta FileMeta
 	err := b.db.View(func(txn *badger.Txn) error {
@@ -211,10 +221,8 @@ func (b *BadgerStorage) getMeta(key string) (FileMeta, error) {
 		if err != nil {
 			return err
 		}
-		return item.Value(func(val []byte) error {
-			_, err := meta.UnmarshalMsg(val)
-			return err
-		})
+		meta, err = unmarshalMeta(item)
+		return err
 	})
 	return meta, err
 }
@@ -231,7 +239,30 @@ func (b *BadgerStorage) setMeta(key string, meta FileMeta) error {
 
 // Get implements [Storage].
 func (b *BadgerStorage) Get(key string) (io.ReadCloser, error) {
-	panic("unimplemented")
+	if strings.Contains(key, "/") {
+		return nil, ErrInvalidKey
+	}
+
+	txn := b.db.NewTransaction(false)
+
+	item, err := txn.Get(metaKey(key))
+	if err != nil {
+		txn.Discard()
+		return nil, fmt.Errorf("get meta: %w", err)
+	}
+
+	meta, err := unmarshalMeta(item)
+	if err != nil {
+		txn.Discard()
+		return nil, fmt.Errorf("unmarshal meta: %w", err)
+	}
+
+	return &chunkReader{
+		txn:         txn,
+		key:         key,
+		version:     meta.Version,
+		totalChunks: meta.Chunks,
+	}, nil
 }
 
 // Delete implements [Storage].

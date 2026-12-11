@@ -1,0 +1,156 @@
+package storage
+
+import (
+	"bytes"
+	"crypto/rand"
+	"io"
+	"testing"
+
+	"github.com/dgraph-io/badger/v4"
+	"github.com/stretchr/testify/require"
+)
+
+func newTestStorage(t testing.TB) *BadgerStorage {
+	t.Helper()
+	s, err := NewBadgerStorage(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, s.Close())
+	})
+	return s
+}
+
+func TestBadgerStorage_PutGetDelete(t *testing.T) {
+	s := newTestStorage(t)
+
+	t.Run("invalid_key", func(t *testing.T) {
+		require.ErrorIs(t, s.Put("bad/key", bytes.NewReader(nil)), ErrInvalidKey)
+		_, err := s.Get("bad/key")
+		require.ErrorIs(t, err, ErrInvalidKey)
+		require.ErrorIs(t, s.Delete("bad/key"), ErrInvalidKey)
+	})
+
+	t.Run("missing_key", func(t *testing.T) {
+		_, err := s.Get("missing")
+		require.ErrorIs(t, err, badger.ErrKeyNotFound)
+		require.NoError(t, s.Delete("missing"))
+	})
+
+	// Empty, small, exact chunk, and multi-chunk with partial tail
+	multiChunk := make([]byte, 2*chunkSize+12345)
+	_, err := rand.Read(multiChunk)
+	require.NoError(t, err)
+
+	cases := []struct {
+		name string
+		key  string
+		data []byte
+	}{
+		{"empty", "empty", []byte{}},
+		{"small", "small", []byte("hello badger storage")},
+		{"exact_chunk", "exact", bytes.Repeat([]byte("a"), chunkSize)},
+		{"multi_chunk", "multi", multiChunk},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, s.Put(tt.key, bytes.NewReader(tt.data)))
+
+			r, err := s.Get(tt.key)
+			require.NoError(t, err)
+			got, err := io.ReadAll(r)
+			require.NoError(t, err)
+			require.NoError(t, r.Close())
+			require.Equal(t, tt.data, got)
+
+			require.NoError(t, s.Delete(tt.key))
+			_, err = s.Get(tt.key)
+			require.ErrorIs(t, err, badger.ErrKeyNotFound)
+		})
+	}
+}
+
+func TestBadgerStorage_OverwriteAndSnapshotIsolation(t *testing.T) {
+	s := newTestStorage(t)
+
+	v1 := make([]byte, chunkSize+4096)
+	v2 := []byte("version 2 data")
+	_, err := rand.Read(v1)
+	require.NoError(t, err)
+
+	require.NoError(t, s.Put("file", bytes.NewReader(v1)))
+
+	// Open reader on v1 and read a small prefix before overwriting
+	r1, err := s.Get("file")
+	require.NoError(t, err)
+	defer r1.Close()
+
+	prefix := make([]byte, 1024)
+	_, err = io.ReadFull(r1, prefix)
+	require.NoError(t, err)
+
+	// Overwrite with v2 while r1 is still open
+	require.NoError(t, s.Put("file", bytes.NewReader(v2)))
+
+	// Finish reading v1 — should still see the complete v1 snapshot
+	rest, err := io.ReadAll(r1)
+	require.NoError(t, err)
+	require.Equal(t, v1, append(prefix, rest...))
+
+	// New Get should see v2
+	r2, err := s.Get("file")
+	require.NoError(t, err)
+	defer r2.Close()
+
+	gotV2, err := io.ReadAll(r2)
+	require.NoError(t, err)
+	require.Equal(t, v2, gotV2)
+}
+
+func BenchmarkBadgerStorage_PutGet(b *testing.B) {
+	sizes := []struct {
+		name string
+		size int64
+	}{
+		{"256KB", 256 << 10},
+		{"1MB", 1 << 20},
+		{"2MB", 2 << 20},
+		{"10MB", 10 << 20},
+		{"80MB", 80 << 20},
+	}
+
+	// Generate one random buffer of the largest size and slice it per case
+	maxSize := sizes[len(sizes)-1].size
+	data := make([]byte, maxSize)
+	_, err := rand.Read(data)
+	require.NoError(b, err)
+
+	s := newTestStorage(b)
+
+	for _, tc := range sizes {
+		payload := data[:tc.size]
+		require.NoError(b, s.db.DropAll())
+
+		b.Run("Put_"+tc.name, func(b *testing.B) {
+			b.SetBytes(tc.size)
+			b.ResetTimer()
+			for b.Loop() {
+				require.NoError(b, s.Put("bench", bytes.NewReader(payload)))
+			}
+		})
+
+		require.NoError(b, s.Put("bench", bytes.NewReader(payload)))
+
+		b.Run("Get_"+tc.name, func(b *testing.B) {
+			b.SetBytes(tc.size)
+			b.ResetTimer()
+			for b.Loop() {
+				r, err := s.Get("bench")
+				require.NoError(b, err)
+				_, err = io.Copy(io.Discard, r)
+				require.NoError(b, err)
+				require.NoError(b, r.Close())
+			}
+		})
+	}
+}
