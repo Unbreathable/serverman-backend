@@ -112,6 +112,7 @@ func BenchmarkBadgerStorage_PutGet(b *testing.B) {
 		name string
 		size int64
 	}{
+		{"1KB", 1 << 10},
 		{"256KB", 256 << 10},
 		{"1MB", 1 << 20},
 		{"2MB", 2 << 20},

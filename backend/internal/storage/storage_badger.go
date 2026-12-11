@@ -71,8 +71,7 @@ func NewBadgerStorage(dir string) (*BadgerStorage, error) {
 		WithLogger(nil).
 		WithCompression(options.None).
 		WithValueThreshold(1024).
-		WithValueLogFileSize(64 << 20). // Lower size, can increase dynamically anyway
-		WithSyncWrites(true)
+		WithValueLogFileSize(64 << 20) // Lower size, can increase dynamically anyway
 
 	db, err := badger.Open(opts)
 	if err != nil {
