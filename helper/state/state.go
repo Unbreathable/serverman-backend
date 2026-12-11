@@ -1,0 +1,229 @@
+// Package state runs typed state machines with serialized, cancellable handlers.
+package state
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"sync"
+)
+
+// ErrClosed reports that a machine stopped accepting or processing queued inputs.
+var ErrClosed = errors.New("state machine closed")
+
+// ErrSuperseded reports that SendAndCancel discarded a queued input.
+var ErrSuperseded = errors.New("state machine input superseded")
+
+// Handler processes one input. Return current to stay in the same state.
+// A declared next state is adopted even when err is non-nil, unless ctx was canceled.
+type Handler[S comparable, I any] func(ctx context.Context, current S, input I) (next S, err error)
+
+// Builder declares a machine's states.
+type Builder[S comparable, I any] struct {
+	initial  S
+	handlers map[S]Handler[S, I]
+}
+
+// NewBuilder creates a definition with the given initial state.
+func NewBuilder[S comparable, I any](initial S) *Builder[S, I] {
+	return &Builder[S, I]{
+		initial: initial, handlers: make(map[S]Handler[S, I]),
+	}
+}
+
+// State registers a handler. It panics for duplicate states and nil handlers.
+func (b *Builder[S, I]) State(value S, handler Handler[S, I]) *Builder[S, I] {
+	if _, exists := b.handlers[value]; exists {
+		panic(fmt.Sprintf("duplicate state %v", value))
+	}
+	if handler == nil {
+		panic(fmt.Sprintf("nil handler for state %v", value))
+	}
+	b.handlers[value] = handler
+	return b
+}
+
+// Build starts a worker tied to ctx. It panics if the initial state is
+// unregistered or ctx is already done.
+func (b *Builder[S, I]) Build(ctx context.Context) *Machine[S, I] {
+	if _, exists := b.handlers[b.initial]; !exists {
+		panic(fmt.Sprintf("initial state %v is not registered", b.initial))
+	}
+	if err := ctx.Err(); err != nil {
+		panic(err)
+	}
+
+	m := &Machine[S, I]{
+		ctx: ctx, handlers: maps.Clone(b.handlers), current: b.initial,
+		done: make(chan struct{}),
+	}
+	m.wake = sync.NewCond(&m.mu)
+	stop := context.AfterFunc(ctx, m.shutdown)
+	go m.run(stop)
+	return m
+}
+
+type request[S comparable, I any] struct {
+	input I
+	reply chan result[S]
+}
+
+type result[S comparable] struct {
+	state S
+	err   error
+}
+
+// Machine serializes inputs in an unbounded FIFO and owns the current state.
+type Machine[S comparable, I any] struct {
+	ctx      context.Context
+	handlers map[S]Handler[S, I]
+	done     chan struct{}
+
+	mu      sync.Mutex
+	current S
+	queue   []request[S, I]
+	cancel  context.CancelFunc
+	closed  bool
+	wake    *sync.Cond
+}
+
+// Current returns the last state accepted by the machine.
+func (m *Machine[S, I]) Current() S {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.current
+}
+
+// Send admits an input and waits for its result. Canceling ctx only stops the
+// caller's wait after admission. Close and SendAndCancel can discard queued inputs.
+func (m *Machine[S, I]) Send(ctx context.Context, input I) (S, error) {
+	return m.send(ctx, input, false)
+}
+
+// SendAndCancel replaces queued inputs and cancels the active handler.
+// The replacement runs after the active handler returns, in the same state.
+// Admission must succeed before any queued inputs are discarded or canceled.
+func (m *Machine[S, I]) SendAndCancel(ctx context.Context, input I) (S, error) {
+	return m.send(ctx, input, true)
+}
+
+// Close stops admission, cancels the active handler, and discards queued inputs.
+// The caller's context bounds the wait for the worker to exit.
+func (m *Machine[S, I]) Close(ctx context.Context) error {
+	m.shutdown()
+	select {
+	case <-m.done:
+		return nil
+	default:
+	}
+	select {
+	case <-m.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// send appends the request and waits for its reply.
+func (m *Machine[S, I]) send(ctx context.Context, input I, interrupt bool) (S, error) {
+	m.mu.Lock()
+	if m.closed || m.ctx.Err() != nil {
+		current := m.current
+		m.mu.Unlock()
+		return current, ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		current := m.current
+		m.mu.Unlock()
+		return current, err
+	}
+
+	reply := make(chan result[S], 1)
+	if interrupt {
+		m.discardQueue(ErrSuperseded)
+		if m.cancel != nil {
+			m.cancel()
+		}
+	}
+	m.queue = append(m.queue, request[S, I]{input: input, reply: reply})
+	m.wake.Signal()
+	m.mu.Unlock()
+
+	select {
+	case response := <-reply:
+		return response.state, response.err
+	case <-ctx.Done():
+		return m.Current(), ctx.Err()
+	}
+}
+
+// run dispatches one request at a time until shutdown.
+func (m *Machine[S, I]) run(stop func() bool) {
+	defer close(m.done)
+	defer stop()
+
+	m.mu.Lock()
+	for !m.closed && m.ctx.Err() == nil {
+		if len(m.queue) == 0 {
+			m.wake.Wait()
+			continue
+		}
+
+		req := m.queue[0]
+		clear(m.queue[:1])
+		m.queue = m.queue[1:]
+		if len(m.queue) == 0 {
+			m.queue = nil
+		}
+		current := m.current
+		ctx, cancel := context.WithCancel(m.ctx)
+		m.cancel = cancel
+		m.mu.Unlock()
+
+		next, err := m.handlers[current](ctx, current, req.input)
+
+		m.mu.Lock()
+		// Check for interruption before canceling the context for cleanup.
+		contextErr := ctx.Err()
+		cancel()
+		m.cancel = nil
+		if contextErr != nil {
+			if err == nil {
+				err = contextErr
+			} else if !errors.Is(err, contextErr) {
+				err = errors.Join(contextErr, err)
+			}
+		} else if _, exists := m.handlers[next]; exists {
+			m.current = next
+		} else {
+			err = errors.Join(err, fmt.Errorf("handler for state %v returned unregistered state %v", current, next))
+		}
+		req.reply <- result[S]{state: m.current, err: err}
+	}
+	m.mu.Unlock()
+	m.shutdown()
+}
+
+// shutdown releases queued callers without waiting for the active handler.
+func (m *Machine[S, I]) shutdown() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	m.closed = true
+	if m.cancel != nil {
+		m.cancel()
+	}
+	m.discardQueue(ErrClosed)
+	m.wake.Signal()
+}
+
+// discardQueue releases queued callers while m.mu is held.
+func (m *Machine[S, I]) discardQueue(err error) {
+	for _, req := range m.queue {
+		req.reply <- result[S]{state: m.current, err: err}
+	}
+	m.queue = nil
+}

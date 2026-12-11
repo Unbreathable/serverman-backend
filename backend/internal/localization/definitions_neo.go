@@ -3,7 +3,6 @@ package localization
 import (
 	"errors"
 	"log/slog"
-	"net/http"
 
 	"github.com/Liphium/neoroute/v2"
 )
@@ -12,9 +11,6 @@ import (
 func NeoErrorHandler[D any](logger *slog.Logger) func(err error, c *neoroute.Ctx[D]) string {
 	return func(err error, c *neoroute.Ctx[D]) string {
 		if tErr, ok := errors.AsType[TranslateError](err); ok {
-			if tErr.Status() >= http.StatusInternalServerError {
-				logger.Error("Request failed", "route", c.Route(), "error", tErr.Message(), "cause", tErr.Unwrap())
-			}
 			return tErr.Message()
 		}
 

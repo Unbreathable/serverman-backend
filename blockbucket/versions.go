@@ -1,4 +1,4 @@
-package versions
+package blockbucket
 
 import (
 	"errors"
@@ -16,14 +16,13 @@ const (
 	OperationCreate Operation = iota + 1
 	OperationUpdate
 	OperationDelete
-	OperationOverwrite
 )
 
 //go:generate msgp
 
 //msgp:tuple Version
 type Version struct {
-	Seq       int64     `json:"seq" msg:"seq"`
+	Seq       uint64    `json:"seq" msg:"seq"`
 	ObjectId  string    `json:"object_id" msg:"object_id"`
 	Operation Operation `json:"operation" msg:"operation"`
 	Hash      string    `json:"hash" msg:"hash"`
@@ -31,19 +30,22 @@ type Version struct {
 	CreatedAt time.Time `json:"created_at" msg:"created_at"`
 }
 
-//msgp:ignore Object
+//msgp:tuple Object
 type Object struct {
-	ObjectId  string    `json:"object_id"`
-	LatestSeq int64     `json:"latest_seq"`
-	Hash      string    `json:"hash"`
-	Size      int64     `json:"size"`
-	UpdatedAt time.Time `json:"updated_at"`
-	CreatedAt time.Time `json:"created_at"`
+	ObjectId  string    `json:"object_id" msg:"object_id"`
+	LatestSeq uint64    `json:"latest_seq" msg:"latest_seq"`
+	Hash      string    `json:"hash" msg:"hash"`
+	Size      int64     `json:"size" msg:"size"`
+	UpdatedAt time.Time `json:"updated_at" msg:"updated_at"`
+	CreatedAt time.Time `json:"created_at" msg:"created_at"`
 }
 
 var (
-	bucketVersions    = []byte("versions")
-	bucketObjects     = []byte("objects")
+	bucketVersions = []byte("versions")
+	bucketObjects  = []byte("objects")
+
+	// bucketObjVersions is a key-only index (value is nil) with keys formatted as
+	// "<objectId>\x00<8-byte big-endian seq>" for fast prefix iteration by objectId.
 	bucketObjVersions = []byte("obj_versions")
 )
 

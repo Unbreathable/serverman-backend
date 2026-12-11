@@ -25,6 +25,8 @@ func BuildMagicConfig() magic.Config {
 				"LISTEN": mconfig.ValueStatic("localhost"),
 				"PORT":   port,
 
+				"DATA_DIRECTORY": mconfig.ValueStatic("./data"),
+
 				"POSTGRES_HOST":     pg.Host(ctx),
 				"POSTGRES_PORT":     pg.Port(ctx),
 				"POSTGRES_USER":     pg.Username(),

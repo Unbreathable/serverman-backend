@@ -8,6 +8,7 @@ require (
 	github.com/Liphium/magic/v4 v4.2.0
 	github.com/Liphium/neoroute/transporter/websocket/v2 v2.0.0-rc.1
 	github.com/Liphium/neoroute/v2 v2.0.0-rc.1
+	github.com/Unbreathable/serverman-backend/blockbucket v0.0.0-00010101000000-000000000000
 	github.com/dgraph-io/badger/v4 v4.9.6
 	github.com/google/uuid v1.6.0
 	github.com/labstack/echo/v4 v4.16.6
@@ -17,6 +18,8 @@ require (
 	gorm.io/driver/postgres v1.6.2
 	gorm.io/gorm v1.31.2
 )
+
+replace github.com/Unbreathable/serverman-backend/blockbucket => ../blockbucket
 
 require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
@@ -85,6 +88,7 @@ require (
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
 	github.com/valyala/fasttemplate v1.2.2 // indirect
 	github.com/xo/terminfo v1.3.1 // indirect
+	go.etcd.io/bbolt v1.5.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect

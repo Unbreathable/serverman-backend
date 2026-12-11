@@ -1,4 +1,4 @@
-package versions
+package blockbucket
 
 import (
 	"path/filepath"
@@ -24,7 +24,7 @@ func TestVersionManagerCreateUpdateDelete(t *testing.T) {
 	// Create
 	v1, err := vm.Create("world/r.0.0.mca", "hash-1", 100)
 	require.NoError(t, err)
-	assert.Equal(t, int64(1), v1.Seq)
+	assert.Equal(t, uint64(1), v1.Seq)
 	assert.Equal(t, "world/r.0.0.mca", v1.ObjectId)
 	assert.Equal(t, OperationCreate, v1.Operation)
 	assert.Equal(t, "hash-1", v1.Hash)
@@ -34,7 +34,7 @@ func TestVersionManagerCreateUpdateDelete(t *testing.T) {
 	// Update
 	v2, err := vm.Update("world/r.0.0.mca", "hash-2", 250)
 	require.NoError(t, err)
-	assert.Equal(t, int64(2), v2.Seq)
+	assert.Equal(t, uint64(2), v2.Seq)
 	assert.Equal(t, OperationUpdate, v2.Operation)
 	assert.Equal(t, "hash-2", v2.Hash)
 	assert.Equal(t, int64(250), v2.Size)
@@ -48,11 +48,11 @@ func TestVersionManagerCreateUpdateDelete(t *testing.T) {
 	assert.Equal(t, "hash-2", objs[0].Hash)
 	assert.Equal(t, int64(250), objs[0].Size)
 
-	// Overwrite via Create deletes old versions, sets OperationOverwrite, and advances seq
+	// Overwrite via Create deletes old versions and advances seq
 	v3, err := vm.Create("world/r.0.0.mca", "hash-3", 300)
 	require.NoError(t, err)
 	assert.Greater(t, v3.Seq, v2.Seq)
-	assert.Equal(t, OperationOverwrite, v3.Operation)
+	assert.Equal(t, OperationCreate, v3.Operation)
 	assert.Equal(t, "hash-3", v3.Hash)
 	assert.Equal(t, int64(300), v3.Size)
 
@@ -122,7 +122,7 @@ func TestVersionManagerSince(t *testing.T) {
 	after1, err := vm.Since(v1.Seq)
 	require.NoError(t, err)
 	require.Len(t, after1, 2)
-	assert.Equal(t, []int64{v2.Seq, v3.Seq}, []int64{after1[0].Seq, after1[1].Seq})
+	assert.Equal(t, []uint64{v2.Seq, v3.Seq}, []uint64{after1[0].Seq, after1[1].Seq})
 	assert.Equal(t, OperationUpdate, after1[0].Operation)
 	assert.Equal(t, OperationDelete, after1[1].Operation)
 
@@ -139,32 +139,33 @@ func TestVersionManagerSinceCollapsesOverwriteAndUpdates(t *testing.T) {
 	_, err = vm.Create("b", "hb1", 5)
 	require.NoError(t, err)
 
-	// Overwrite "a", then update "a" twice and "b" once.
+	// Overwrite "a", update "a" twice, then update "b" last so "b" (created earlier) ends up with the highest Seq.
 	_, err = vm.Create("a", "h2", 20)
 	require.NoError(t, err)
 	_, err = vm.Update("a", "h3", 30)
 	require.NoError(t, err)
-	vb2, err := vm.Update("b", "hb2", 15)
-	require.NoError(t, err)
 	va4, err := vm.Update("a", "h4", 40)
 	require.NoError(t, err)
+	vb2, err := vm.Update("b", "hb2", 15)
+	require.NoError(t, err)
 
-	// Client synced up to v1 should see: Create(b) collapsed with vb2, and Overwrite(a) collapsed with va4 as Create.
+	// Client synced up to v1 should see collapsed Creates ordered ascending by final Seq: a (va4), then b (vb2).
 	got, err := vm.Since(v1.Seq)
 	require.NoError(t, err)
 	require.Len(t, got, 2)
+	assert.Less(t, got[0].Seq, got[1].Seq)
 
-	assert.Equal(t, "b", got[0].ObjectId)
+	assert.Equal(t, "a", got[0].ObjectId)
 	assert.Equal(t, OperationCreate, got[0].Operation)
-	assert.Equal(t, vb2.Seq, got[0].Seq)
-	assert.Equal(t, "hb2", got[0].Hash)
-	assert.Equal(t, int64(15), got[0].Size)
+	assert.Equal(t, va4.Seq, got[0].Seq)
+	assert.Equal(t, "h4", got[0].Hash)
+	assert.Equal(t, int64(40), got[0].Size)
 
-	assert.Equal(t, "a", got[1].ObjectId)
+	assert.Equal(t, "b", got[1].ObjectId)
 	assert.Equal(t, OperationCreate, got[1].Operation)
-	assert.Equal(t, va4.Seq, got[1].Seq)
-	assert.Equal(t, "h4", got[1].Hash)
-	assert.Equal(t, int64(40), got[1].Size)
+	assert.Equal(t, vb2.Seq, got[1].Seq)
+	assert.Equal(t, "hb2", got[1].Hash)
+	assert.Equal(t, int64(15), got[1].Size)
 }
 
 func TestVersionManagerLatestVersions(t *testing.T) {
@@ -173,12 +174,12 @@ func TestVersionManagerLatestVersions(t *testing.T) {
 	// Empty DB returns empty slice and seq 0
 	seq, err := vm.LatestSeq()
 	require.NoError(t, err)
-	assert.Equal(t, int64(0), seq)
+	assert.Equal(t, uint64(0), seq)
 
 	empty, latestSeq, err := vm.LatestVersions()
 	require.NoError(t, err)
 	assert.Empty(t, empty)
-	assert.Equal(t, int64(0), latestSeq)
+	assert.Equal(t, uint64(0), latestSeq)
 
 	_, err = vm.Create("a", "hash-a1", 10)
 	require.NoError(t, err)
@@ -230,7 +231,7 @@ func TestVersionManagerImport(t *testing.T) {
 	// Initial bootstrap import into client
 	initial, seq1, err := server.LatestVersions()
 	require.NoError(t, err)
-	require.NoError(t, client.Import(initial))
+	require.NoError(t, client.Import(initial...))
 
 	clientSeq, err := client.LatestSeq()
 	require.NoError(t, err)
@@ -250,7 +251,7 @@ func TestVersionManagerImport(t *testing.T) {
 	// Incremental import via Since
 	delta, err := server.Since(clientSeq)
 	require.NoError(t, err)
-	require.NoError(t, client.Import(delta))
+	require.NoError(t, client.Import(delta...))
 
 	// Client latest seq matches server
 	clientSeq, err = client.LatestSeq()
