@@ -15,25 +15,26 @@ var ErrClosed = errors.New("state machine closed")
 // ErrSuperseded reports that SendAndCancel discarded a queued input.
 var ErrSuperseded = errors.New("state machine input superseded")
 
-// Handler processes one input. Return current to stay in the same state.
+// Handler processes one input with the machine's shared data. Return current to stay in the same state.
 // A declared next state is adopted even when err is non-nil, unless ctx was canceled.
-type Handler[S comparable, I any] func(ctx context.Context, current S, input I) (next S, err error)
+type Handler[S comparable, I any, D any] func(ctx context.Context, data D, current S, input I) (next S, err error)
 
 // Builder declares a machine's states.
-type Builder[S comparable, I any] struct {
+type Builder[S comparable, I any, D any] struct {
 	initial  S
-	handlers map[S]Handler[S, I]
+	data     D
+	handlers map[S]Handler[S, I, D]
 }
 
-// NewBuilder creates a definition with the given initial state.
-func NewBuilder[S comparable, I any](initial S) *Builder[S, I] {
-	return &Builder[S, I]{
-		initial: initial, handlers: make(map[S]Handler[S, I]),
+// NewBuilder creates a definition with the given initial state and shared data.
+func NewBuilder[S comparable, I any, D any](initial S, data D) *Builder[S, I, D] {
+	return &Builder[S, I, D]{
+		initial: initial, data: data, handlers: make(map[S]Handler[S, I, D]),
 	}
 }
 
 // State registers a handler. It panics for duplicate states and nil handlers.
-func (b *Builder[S, I]) State(value S, handler Handler[S, I]) *Builder[S, I] {
+func (b *Builder[S, I, D]) State(value S, handler Handler[S, I, D]) *Builder[S, I, D] {
 	if _, exists := b.handlers[value]; exists {
 		panic(fmt.Sprintf("duplicate state %v", value))
 	}
@@ -46,7 +47,7 @@ func (b *Builder[S, I]) State(value S, handler Handler[S, I]) *Builder[S, I] {
 
 // Build starts a worker tied to ctx. It panics if the initial state is
 // unregistered or ctx is already done.
-func (b *Builder[S, I]) Build(ctx context.Context) *Machine[S, I] {
+func (b *Builder[S, I, D]) Build(ctx context.Context) *Machine[S, I, D] {
 	if _, exists := b.handlers[b.initial]; !exists {
 		panic(fmt.Sprintf("initial state %v is not registered", b.initial))
 	}
@@ -54,8 +55,8 @@ func (b *Builder[S, I]) Build(ctx context.Context) *Machine[S, I] {
 		panic(err)
 	}
 
-	m := &Machine[S, I]{
-		ctx: ctx, handlers: maps.Clone(b.handlers), current: b.initial,
+	m := &Machine[S, I, D]{
+		ctx: ctx, data: b.data, handlers: maps.Clone(b.handlers), current: b.initial,
 		done: make(chan struct{}),
 	}
 	m.wake = sync.NewCond(&m.mu)
@@ -75,9 +76,10 @@ type result[S comparable] struct {
 }
 
 // Machine serializes inputs in an unbounded FIFO and owns the current state.
-type Machine[S comparable, I any] struct {
+type Machine[S comparable, I any, D any] struct {
 	ctx      context.Context
-	handlers map[S]Handler[S, I]
+	data     D
+	handlers map[S]Handler[S, I, D]
 	done     chan struct{}
 
 	mu      sync.Mutex
@@ -88,8 +90,13 @@ type Machine[S comparable, I any] struct {
 	wake    *sync.Cond
 }
 
+// Data returns the immutable shared data value configured on the machine.
+func (m *Machine[S, I, D]) Data() D {
+	return m.data
+}
+
 // Current returns the last state accepted by the machine.
-func (m *Machine[S, I]) Current() S {
+func (m *Machine[S, I, D]) Current() S {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.current
@@ -97,20 +104,20 @@ func (m *Machine[S, I]) Current() S {
 
 // Send admits an input and waits for its result. Canceling ctx only stops the
 // caller's wait after admission. Close and SendAndCancel can discard queued inputs.
-func (m *Machine[S, I]) Send(ctx context.Context, input I) (S, error) {
+func (m *Machine[S, I, D]) Send(ctx context.Context, input I) (S, error) {
 	return m.send(ctx, input, false)
 }
 
 // SendAndCancel replaces queued inputs and cancels the active handler.
 // The replacement runs after the active handler returns, in the same state.
 // Admission must succeed before any queued inputs are discarded or canceled.
-func (m *Machine[S, I]) SendAndCancel(ctx context.Context, input I) (S, error) {
+func (m *Machine[S, I, D]) SendAndCancel(ctx context.Context, input I) (S, error) {
 	return m.send(ctx, input, true)
 }
 
 // Close stops admission, cancels the active handler, and discards queued inputs.
 // The caller's context bounds the wait for the worker to exit.
-func (m *Machine[S, I]) Close(ctx context.Context) error {
+func (m *Machine[S, I, D]) Close(ctx context.Context) error {
 	m.shutdown()
 	select {
 	case <-m.done:
@@ -126,7 +133,7 @@ func (m *Machine[S, I]) Close(ctx context.Context) error {
 }
 
 // send appends the request and waits for its reply.
-func (m *Machine[S, I]) send(ctx context.Context, input I, interrupt bool) (S, error) {
+func (m *Machine[S, I, D]) send(ctx context.Context, input I, interrupt bool) (S, error) {
 	m.mu.Lock()
 	if m.closed || m.ctx.Err() != nil {
 		current := m.current
@@ -159,7 +166,7 @@ func (m *Machine[S, I]) send(ctx context.Context, input I, interrupt bool) (S, e
 }
 
 // run dispatches one request at a time until shutdown.
-func (m *Machine[S, I]) run(stop func() bool) {
+func (m *Machine[S, I, D]) run(stop func() bool) {
 	defer close(m.done)
 	defer stop()
 
@@ -181,7 +188,7 @@ func (m *Machine[S, I]) run(stop func() bool) {
 		m.cancel = cancel
 		m.mu.Unlock()
 
-		next, err := m.handlers[current](ctx, current, req.input)
+		next, err := m.handlers[current](ctx, m.data, current, req.input)
 
 		m.mu.Lock()
 		// Check for interruption before canceling the context for cleanup.
@@ -206,7 +213,7 @@ func (m *Machine[S, I]) run(stop func() bool) {
 }
 
 // shutdown releases queued callers without waiting for the active handler.
-func (m *Machine[S, I]) shutdown() {
+func (m *Machine[S, I, D]) shutdown() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -221,7 +228,7 @@ func (m *Machine[S, I]) shutdown() {
 }
 
 // discardQueue releases queued callers while m.mu is held.
-func (m *Machine[S, I]) discardQueue(err error) {
+func (m *Machine[S, I, D]) discardQueue(err error) {
 	for _, req := range m.queue {
 		req.reply <- result[S]{state: m.current, err: err}
 	}

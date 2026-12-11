@@ -17,24 +17,30 @@ func TestMachineTransitions(t *testing.T) {
 		busy phase = "busy"
 	)
 	type input struct{ start bool }
+	type sharedData struct{ steps int }
 	stepFailed := errors.New("step failed")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	machine := NewBuilder[phase, input](idle).
-		State(idle, func(_ context.Context, current phase, in input) (phase, error) {
+	data := &sharedData{}
+	machine := NewBuilder[phase, input](idle, data).
+		State(idle, func(_ context.Context, d *sharedData, current phase, in input) (phase, error) {
+			d.steps++
 			if in.start {
 				return busy, nil
 			}
 			return current, nil
 		}).
-		State(busy, func(_ context.Context, _ phase, in input) (phase, error) {
+		State(busy, func(_ context.Context, d *sharedData, _ phase, in input) (phase, error) {
+			d.steps++
 			if in.start {
 				return "unknown", stepFailed
 			}
 			return idle, stepFailed
 		}).
 		Build(ctx)
+
+	require.Same(t, data, machine.Data())
 
 	next, err := machine.Send(ctx, input{start: true})
 	require.NoError(t, err)
@@ -49,6 +55,7 @@ func TestMachineTransitions(t *testing.T) {
 	require.ErrorIs(t, err, stepFailed)
 	require.Equal(t, idle, next)
 	require.Equal(t, idle, machine.Current())
+	require.Equal(t, 3, data.steps)
 	require.NoError(t, machine.Close(ctx))
 	_, err = machine.Send(ctx, input{})
 	require.ErrorIs(t, err, ErrClosed)
@@ -61,8 +68,8 @@ func TestMachineSendAndCancel(t *testing.T) {
 		started := make(chan struct{})
 		canceled := make(chan struct{})
 		cleaned := make(chan struct{})
-		machine := NewBuilder[string, string]("idle").
-			State("idle", func(step context.Context, current, input string) (string, error) {
+		machine := NewBuilder[string, string]("idle", struct{}{}).
+			State("idle", func(step context.Context, _ struct{}, current, input string) (string, error) {
 				if input == "reset" {
 					return current, step.Err()
 				}
@@ -78,7 +85,7 @@ func TestMachineSendAndCancel(t *testing.T) {
 				}
 				return "ready", nil
 			}).
-			State("ready", func(_ context.Context, current, _ string) (string, error) {
+			State("ready", func(_ context.Context, _ struct{}, current, _ string) (string, error) {
 				return current, errors.New("canceled transition was applied")
 			}).
 			Build(ctx)
@@ -117,23 +124,23 @@ func TestMachineSendAndCancel(t *testing.T) {
 }
 
 func TestBuilderValidation(t *testing.T) {
-	handler := func(_ context.Context, current string, _ int) (string, error) {
+	handler := func(_ context.Context, _ struct{}, current string, _ int) (string, error) {
 		return current, nil
 	}
 
 	require.PanicsWithValue(t, "duplicate state idle", func() {
-		NewBuilder[string, int]("idle").State("idle", handler).State("idle", handler)
+		NewBuilder[string, int]("idle", struct{}{}).State("idle", handler).State("idle", handler)
 	})
 	require.PanicsWithValue(t, "nil handler for state idle", func() {
-		NewBuilder[string, int]("idle").State("idle", nil)
+		NewBuilder[string, int]("idle", struct{}{}).State("idle", nil)
 	})
 	require.PanicsWithValue(t, "initial state idle is not registered", func() {
-		NewBuilder[string, int]("idle").Build(t.Context())
+		NewBuilder[string, int]("idle", struct{}{}).Build(t.Context())
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	require.PanicsWithValue(t, context.Canceled, func() {
-		NewBuilder[string, int]("idle").State("idle", handler).Build(ctx)
+		NewBuilder[string, int]("idle", struct{}{}).State("idle", handler).Build(ctx)
 	})
 }
 
@@ -142,8 +149,8 @@ func TestMachineBacklog(t *testing.T) {
 		ctx := t.Context()
 		const backlog = 64
 		processed := make(chan int, backlog+2)
-		machine := NewBuilder[string, int]("idle").
-			State("idle", func(step context.Context, current string, input int) (string, error) {
+		machine := NewBuilder[string, int]("idle", struct{}{}).
+			State("idle", func(step context.Context, _ struct{}, current string, input int) (string, error) {
 				if input == 0 {
 					<-step.Done()
 				}
@@ -198,8 +205,8 @@ func TestMachineParentCancellation(t *testing.T) {
 		cleanup := make(chan struct{})
 		defer close(cleanup)
 
-		machine := NewBuilder[string, bool]("idle").
-			State("idle", func(step context.Context, current string, active bool) (string, error) {
+		machine := NewBuilder[string, bool]("idle", struct{}{}).
+			State("idle", func(step context.Context, _ struct{}, current string, active bool) (string, error) {
 				if !active {
 					return current, errors.New("queued input ran after shutdown")
 				}
