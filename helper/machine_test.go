@@ -18,7 +18,7 @@ func TestMachine_CheckingErrorWindsDown(t *testing.T) {
 	u, err := url.Parse("ws://127.0.0.1:1/ws?id=test")
 	require.NoError(t, err)
 
-	m, err := CreateMachine(ctx, u, t.TempDir())
+	m, err := CreateMachine(ctx, u, "hello", t.TempDir())
 	require.NoError(t, err)
 	defer m.Close(ctx)
 

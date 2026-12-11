@@ -1,4 +1,4 @@
-package objects
+package blockbucket
 
 import (
 	"io"

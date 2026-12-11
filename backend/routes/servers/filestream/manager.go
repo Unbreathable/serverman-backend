@@ -5,13 +5,12 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/Unbreathable/serverman-backend/backend/internal/objects"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 )
 
 type Data struct {
 	VM      *blockbucket.VersionManager
-	Storage objects.Storage
+	Storage blockbucket.Storage
 }
 
 // ServerManager keeps one open VersionManager + Storage per server ID so WebSocket
@@ -42,7 +41,7 @@ func (m *ServerManager) GetOrOpen(id string) (Data, error) {
 	if err != nil {
 		return Data{}, fmt.Errorf("version manager: %w", err)
 	}
-	str, err := objects.NewBadgerStorage(filepath.Join(serverDir, "objects"))
+	str, err := blockbucket.NewBadgerStorage(filepath.Join(serverDir, "objects"))
 	if err != nil {
 		_ = vm.Close()
 		return Data{}, fmt.Errorf("storage: %w", err)

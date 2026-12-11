@@ -32,9 +32,6 @@ func main() {
 	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
 		lutil.Fatal(log, "invalid -url", "url", *rawURL, "err", err)
 	}
-	q := parsedURL.Query()
-	q.Set("id", *id)
-	parsedURL.RawQuery = q.Encode()
 
 	configDir, err := os.UserConfigDir()
 	if err != nil {
@@ -48,7 +45,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	machine, err := CreateMachine(ctx, parsedURL, serverDir)
+	machine, err := CreateMachine(ctx, parsedURL, *id, serverDir)
 	if err != nil {
 		lutil.Fatal(log, "create machine", "err", err)
 	}

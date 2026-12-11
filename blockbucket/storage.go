@@ -1,4 +1,4 @@
-package objects
+package blockbucket
 
 import (
 	"errors"
@@ -6,14 +6,14 @@ import (
 )
 
 var (
-	// ErrInvalidKey is most likely triggered when the key contains a / or sth, cause that's forbidden.
+	// ErrInvalidKey is triggered when the key contains a null byte (\x00), which is reserved as an internal separator.
 	ErrInvalidKey = errors.New("invalid key")
 )
 
 type Storage interface {
 	// Put should write the entire reader to the storage backend under the given key.
 	//
-	// No / allowed in keys.
+	// No null bytes (\x00) allowed in keys.
 	Put(key string, r io.Reader) error
 
 	// Get should get the current version from the storage backend.

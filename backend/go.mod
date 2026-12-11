@@ -14,7 +14,6 @@ require (
 	github.com/labstack/echo/v4 v4.16.6
 	github.com/markbates/goth v1.82.0
 	github.com/stretchr/testify v1.12.1
-	github.com/tinylib/msgp v1.6.5
 	gorm.io/driver/postgres v1.6.2
 	gorm.io/gorm v1.31.2
 )
@@ -85,6 +84,7 @@ require (
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
+	github.com/tinylib/msgp v1.6.5 // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
 	github.com/valyala/fasttemplate v1.2.2 // indirect
 	github.com/xo/terminfo v1.3.1 // indirect

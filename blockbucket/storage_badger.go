@@ -1,4 +1,4 @@
-package objects
+package blockbucket
 
 import (
 	"context"
@@ -24,7 +24,7 @@ const (
 
 // chunkKey returns the key for a given chunk of a file.
 func chunkKey(key string, version int64, chunk int32) []byte {
-	return fmt.Appendf(nil, "%s/%08d/%08d", key, version, chunk)
+	return fmt.Appendf(nil, "%s\x00%08d\x00%08d", key, version, chunk)
 }
 
 // metaKey returns the key for the metadata of a file.
@@ -113,11 +113,11 @@ func (b *BadgerStorage) gcLoop(ctx context.Context) {
 
 // Put implements [Storage].
 //
-// key can not contain slashes, we use those for the actual parts.
+// key cannot contain null bytes (\x00), we use those for the actual parts.
 //
 // This method is concurrency safe.
 func (b *BadgerStorage) Put(key string, r io.Reader) error {
-	if strings.Contains(key, "/") {
+	if strings.ContainsRune(key, '\x00') {
 		return ErrInvalidKey
 	}
 
@@ -238,7 +238,7 @@ func (b *BadgerStorage) setMeta(key string, meta FileMeta) error {
 
 // Get implements [Storage].
 func (b *BadgerStorage) Get(key string) (io.ReadCloser, error) {
-	if strings.Contains(key, "/") {
+	if strings.ContainsRune(key, '\x00') {
 		return nil, ErrInvalidKey
 	}
 
@@ -266,7 +266,7 @@ func (b *BadgerStorage) Get(key string) (io.ReadCloser, error) {
 
 // Delete implements [Storage].
 func (b *BadgerStorage) Delete(key string) error {
-	if strings.Contains(key, "/") {
+	if strings.ContainsRune(key, '\x00') {
 		return ErrInvalidKey
 	}
 

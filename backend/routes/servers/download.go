@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
-	"github.com/Unbreathable/serverman-backend/backend/internal/objects"
 	"github.com/Unbreathable/serverman-backend/backend/routes/servers/filestream"
+	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/dgraph-io/badger/v4"
 	"github.com/labstack/echo/v4"
 )
@@ -18,7 +18,7 @@ func download(mgr *filestream.ServerManager) echo.HandlerFunc {
 			return localization.ErrInvalidRequest
 		}
 
-		key := c.Param("key")
+		key := c.Param("*")
 		if key == "" {
 			return localization.ErrInvalidRequest
 		}
@@ -30,7 +30,7 @@ func download(mgr *filestream.ServerManager) echo.HandlerFunc {
 
 		r, err := data.Storage.Get(key)
 		if err != nil {
-			if errors.Is(err, objects.ErrInvalidKey) {
+			if errors.Is(err, blockbucket.ErrInvalidKey) {
 				return localization.ErrInvalidRequest
 			}
 			if errors.Is(err, badger.ErrKeyNotFound) {

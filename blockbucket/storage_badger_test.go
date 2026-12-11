@@ -1,4 +1,4 @@
-package objects
+package blockbucket
 
 import (
 	"bytes"
@@ -24,10 +24,10 @@ func TestBadgerStorage_PutGetDelete(t *testing.T) {
 	s := newTestStorage(t)
 
 	t.Run("invalid_key", func(t *testing.T) {
-		require.ErrorIs(t, s.Put("bad/key", bytes.NewReader(nil)), ErrInvalidKey)
-		_, err := s.Get("bad/key")
+		require.ErrorIs(t, s.Put("bad\x00key", bytes.NewReader(nil)), ErrInvalidKey)
+		_, err := s.Get("bad\x00key")
 		require.ErrorIs(t, err, ErrInvalidKey)
-		require.ErrorIs(t, s.Delete("bad/key"), ErrInvalidKey)
+		require.ErrorIs(t, s.Delete("bad\x00key"), ErrInvalidKey)
 	})
 
 	t.Run("missing_key", func(t *testing.T) {
@@ -47,7 +47,7 @@ func TestBadgerStorage_PutGetDelete(t *testing.T) {
 		data []byte
 	}{
 		{"empty", "empty", []byte{}},
-		{"small", "small", []byte("hello badger storage")},
+		{"small", "files:mods/fabric-api.jar", []byte("hello badger storage")},
 		{"exact_chunk", "exact", bytes.Repeat([]byte("a"), chunkSize)},
 		{"multi_chunk", "multi", multiChunk},
 	}

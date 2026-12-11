@@ -17,8 +17,14 @@ func stateChecking(_ context.Context, d *data, _ ServerState, _ input) (ServerSt
 		},
 	})
 
+	// Build the connection URL to the Neoroute server
+	u := d.url.JoinPath("servers", "filestream")
+	q := u.Query()
+	q.Set("id", d.serverId)
+	u.RawQuery = q.Encode()
+
 	// Try the connection to the server
-	done, err := srv.Connect(d.url)
+	done, err := srv.Connect(u)
 	if err != nil {
 		return StateError, fmt.Errorf("connect: %w", err)
 	}

@@ -22,7 +22,7 @@ func SetupRoutes(g *echo.Group) *websocket_transporter.Transporter[filestream.Da
 	hook, transporter := filestream.CreateTransporter(mgr)
 
 	g.Any("/filestream", echo.WrapHandler(hook))
-	g.GET("/:id/download/:key", download(mgr))
+	g.GET("/:id/download/*", download(mgr))
 
 	return transporter
 }
