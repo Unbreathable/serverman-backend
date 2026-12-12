@@ -26,3 +26,23 @@ func (c *FileStreamConnector) SendVersionsAll(options ...func(*client.RequestOpt
 func (c *FileStreamConnector) SendVersionsSince(payload blockbucket.VersionsSinceRequest, options ...func(*client.RequestOptions)) (blockbucket.VersionsSinceResponse, error) {
 	return c.client.Send[blockbucket.VersionsSinceResponse]("versions_since", &payload, options...)
 }
+
+func (c *FileStreamConnector) OnDisconnected(handler func(c *client.Ctx, data blockbucket.DisconnectedEvent)) {
+	c.client.Receive("disconnected", handler)
+}
+
+func (c *FileStreamConnector) OnReconnected(handler func(c *client.Ctx, data blockbucket.ReconnectedEvent)) {
+	c.client.Receive("reconnected", handler)
+}
+
+func (c *FileStreamConnector) OnExpired(handler func(c *client.Ctx, data blockbucket.ExpiredEvent)) {
+	c.client.Receive("expired", handler)
+}
+
+func (c *FileStreamConnector) OnTokenGenerated(handler func(c *client.Ctx, data blockbucket.TokenGeneratedEvent)) {
+	c.client.Receive("token_generated", handler)
+}
+
+func (c *FileStreamConnector) OnWelcome(handler func(c *client.Ctx, data blockbucket.WelcomeEvent)) {
+	c.client.Receive("welcome", handler)
+}

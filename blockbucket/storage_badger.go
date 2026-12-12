@@ -116,9 +116,9 @@ func (b *BadgerStorage) gcLoop(ctx context.Context) {
 // key cannot contain null bytes (\x00), we use those for the actual parts.
 //
 // This method is concurrency safe.
-func (b *BadgerStorage) Put(key string, r io.Reader) error {
+func (b *BadgerStorage) Put(key string, r io.Reader) (int64, error) {
 	if strings.ContainsRune(key, '\x00') {
-		return ErrInvalidKey
+		return 0, ErrInvalidKey
 	}
 
 	// Lock this key to make sure we get the best performance still
@@ -132,7 +132,7 @@ func (b *BadgerStorage) Put(key string, r io.Reader) error {
 		version = meta.Version + 1
 		deleteUntil = meta.Chunks
 	} else if !errors.Is(err, badger.ErrKeyNotFound) {
-		return fmt.Errorf("get meta: %w", err)
+		return 0, fmt.Errorf("get meta: %w", err)
 	}
 
 	size := int64(0)
@@ -158,7 +158,7 @@ func (b *BadgerStorage) Put(key string, r io.Reader) error {
 			}
 
 			// Otherwise, just return the error since there is probably something wrong with the stream
-			return err
+			return 0, err
 		}
 		size += int64(n)
 
@@ -175,7 +175,7 @@ func (b *BadgerStorage) Put(key string, r io.Reader) error {
 
 			return nil
 		}); err != nil {
-			return err
+			return 0, err
 		}
 		chunk++
 
@@ -191,17 +191,20 @@ func (b *BadgerStorage) Put(key string, r io.Reader) error {
 		Version: version,
 		Size:    size,
 	}); err != nil {
-		return fmt.Errorf("set meta: %w", err)
+		return 0, fmt.Errorf("set meta: %w", err)
 	}
 	committed = true
 
 	// Delete old chunks
 	if deleteUntil <= 0 {
-		return nil
+		return size, nil
 	}
-	return b.db.Update(func(tx *badger.Txn) error {
+	if err := b.db.Update(func(tx *badger.Txn) error {
 		return b.deleteChunks(tx, key, version-1, deleteUntil)
-	})
+	}); err != nil {
+		return 0, err
+	}
+	return size, nil
 }
 
 func unmarshalMeta(item *badger.Item) (FileMeta, error) {

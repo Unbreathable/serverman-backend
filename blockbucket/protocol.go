@@ -11,3 +11,23 @@ type VersionsSinceRequest struct {
 type VersionsSinceResponse struct {
 	Versions []Version `msg:"versions"`
 }
+
+//msgp:tuple DisconnectedEvent
+type DisconnectedEvent struct{}
+
+//msgp:tuple ReconnectedEvent
+type ReconnectedEvent struct{}
+
+//msgp:tuple ExpiredEvent
+type ExpiredEvent struct{}
+
+//msgp:tuple TokenGeneratedEvent
+type TokenGeneratedEvent struct {
+	Token string `msg:"token"`
+}
+
+//msgp:tuple WelcomeEvent
+type WelcomeEvent struct {
+	Host  bool   `msg:"host"`
+	Token string `msg:"token"`
+}

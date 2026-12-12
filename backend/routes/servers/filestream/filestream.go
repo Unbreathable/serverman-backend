@@ -8,6 +8,7 @@ import (
 	"github.com/Liphium/neoroute/v2"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
+	"github.com/Unbreathable/serverman-backend/blockbucket"
 )
 
 var log = lutil.NewLogger("filestream")
@@ -27,7 +28,7 @@ func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket
 
 	router.Route("versions_since", VersionsSince)
 	router.RouteNoRequest("versions_all", VersionsAll)
-	router.RoutePing("disconnect", Disconnect)
+	router.RoutePing("stop_hosting", StopHosting)
 
 	return websocket_transporter.NewTransporter(router, websocket_transporter.Config[Data]{
 		HandshakeFunc: func(r *http.Request) (Data, bool) {
@@ -44,9 +45,34 @@ func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket
 				return Data{}, false
 			}
 
+			token := r.URL.Query().Get("token")
 			return Data{
-				Server: server,
+				OwnToken: token,
+				Server:   server,
 			}, true
+		},
+		EnterNetworkFunc: func(session *neoroute.Session[Data]) {
+			a, err := session.Adapt()
+			if err != nil {
+				session.Disconnect()
+				return
+			}
+
+			// Lock the server to this user
+			data := session.Data()
+			var locked bool
+			data.OwnToken, locked = data.Server.Lock(data.OwnToken, a)
+			session.SetData(data)
+
+			// Tell the user whether or not they need to host
+			_ = data.Server.Events.Send(data.OwnToken, servers.CreateWelcomeEvent(blockbucket.WelcomeEvent{
+				Token: data.OwnToken,
+				Host:  locked,
+			}))
+		},
+		DisconnectHandler: func(session *neoroute.Session[Data]) {
+			data := session.Data()
+			data.Server.OnDisconnect(data.OwnToken)
 		},
 	})
 }

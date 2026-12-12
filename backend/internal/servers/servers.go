@@ -1,27 +1,35 @@
 package servers
 
 import (
+	"crypto/subtle"
 	"fmt"
+	"hash/fnv"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/Liphium/lutil"
 	"github.com/Liphium/neoroute/v2"
+	"github.com/Unbreathable/serverman-backend/backend/util"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 )
 
 var log = lutil.NewLogger("servers")
 
+const tokenLength = 32
+const reconnectDuration = 30 * time.Second
+
 type Server struct {
 	ID      string
 	VM      *blockbucket.VersionManager
 	Storage blockbucket.Storage
+	Events  *neoroute.AdapterRegistry
 
-	reg       *neoroute.AdapterRegistry
-	lockMu    sync.RWMutex
-	lockToken string
-	expiry    time.Time
+	lockMu      sync.RWMutex
+	lockToken   string
+	expiryTimer *time.Timer
+	objectLocks [256]sync.Mutex
 }
 
 func NewServer(id string, serverDir string) (*Server, error) {
@@ -39,19 +47,104 @@ func NewServer(id string, serverDir string) (*Server, error) {
 		ID:      id,
 		VM:      vm,
 		Storage: str,
-		reg:     neoroute.NewAdapterRegistry(),
+		Events:  neoroute.NewAdapterRegistry(),
 	}, nil
 }
 
-// Lock locks the server to one user, returning a token they can use the sync objects.
-func (s *Server) Lock(token string) (string, error) {
-	return "", nil
+// Lock locks the server to one user (if the user does not provide a token, we just generate a new one), returning whether we used the token to lock. It also returns the token the user should receive.
+func (s *Server) Lock(token string, adapter neoroute.Adapter) (string, bool) {
+	s.lockMu.Lock()
+	defer s.lockMu.Unlock()
+
+	// Generate a new token for the user if there isn't one
+	if token == "" {
+		token = util.RandomToken(tokenLength)
+		for slices.Contains(s.Events.GetAdapters(), token) || s.lockToken == token {
+			token = util.RandomToken(tokenLength)
+		}
+	}
+	s.Events.Register(token, adapter)
+
+	if s.lockToken != "" && s.lockToken != token {
+		return token, false
+	}
+
+	s.lockToken = token
+	if s.expiryTimer != nil {
+		_ = s.Events.Broadcast(CreateReconnectedEvent(blockbucket.ReconnectedEvent{}))
+		s.expiryTimer.Stop()
+		s.expiryTimer = nil
+	}
+	return token, true
 }
 
-func (s *Server) TriggerExpiry() {
+// Unlock unlocks the server if the token matches. If the token does not match, it does nothing.
+func (s *Server) Unlock(token string) {
+	s.lockMu.Lock()
+	defer s.lockMu.Unlock()
 
+	if s.lockToken != token {
+		return
+	}
+
+	s.lockToken = ""
+	if s.expiryTimer != nil {
+		s.expiryTimer.Stop()
+		s.expiryTimer = nil
+	}
+
+	// This is technically a different thing, but it's the same thing as expired yk
+	_ = s.Events.Broadcast(CreateExpiredEvent(blockbucket.ExpiredEvent{}))
 }
 
-func (s *Server) Unlock() {
+// OnDisconnect should be called when the user with that token disconnects.
+func (s *Server) OnDisconnect(token string) {
+	s.lockMu.Lock()
+	defer s.lockMu.Unlock()
+	s.Events.Unregister(token)
 
+	if s.lockToken != token {
+		return
+	}
+
+	// Let everyone know that the host is disconnected
+	_ = s.Events.Broadcast(CreateDisconnectedEvent(blockbucket.DisconnectedEvent{}))
+
+	if s.expiryTimer != nil {
+		s.expiryTimer.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(reconnectDuration, func() {
+		s.lockMu.Lock()
+		if s.lockToken != token || s.expiryTimer != timer {
+			s.lockMu.Unlock()
+			return
+		}
+		s.lockToken = ""
+		s.expiryTimer = nil
+		s.lockMu.Unlock()
+
+		_ = s.Events.Broadcast(CreateExpiredEvent(blockbucket.ExpiredEvent{}))
+	})
+	s.expiryTimer = timer
+}
+
+// ValidateToken reports whether token matches the current lock token.
+func (s *Server) ValidateToken(token string) bool {
+	s.lockMu.RLock()
+	defer s.lockMu.RUnlock()
+
+	if s.lockToken == "" || token == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(s.lockToken), []byte(token)) == 1
+}
+
+// ObjectLock acquires the striped mutex for the given object ID and returns its unlock function.
+func (s *Server) ObjectLock(objectId string) func() {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(objectId))
+	mu := &s.objectLocks[h.Sum32()%uint32(len(s.objectLocks))]
+	mu.Lock()
+	return mu.Unlock
 }

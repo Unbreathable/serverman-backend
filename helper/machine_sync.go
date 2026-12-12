@@ -217,7 +217,8 @@ func downloadToStorage(ctx context.Context, httpClient *resty.Client, store bloc
 		return fmt.Errorf("download %s: unexpected status %s", downloadUrl, resp.Status())
 	}
 
-	return store.Put(key, blockbucket.NewHashVerifyReader(resp.Body, expectedHash))
+	_, err = store.Put(key, blockbucket.NewHashVerifyReader(resp.Body, expectedHash))
+	return err
 }
 
 func writeObjectToDisk(store blockbucket.Storage, key, destPath string) error {

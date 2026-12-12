@@ -11,8 +11,4 @@ const (
 
 	// MaxObjectIdLength is the maximum allowed byte length of an ObjectId.
 	MaxObjectIdLength = 512
-
-	// MaxUpdatesBeforeCollapse is the number of sequential updates to an object
-	// before a syncing client collapses them into a single full Create download.
-	MaxUpdatesBeforeCollapse = 5
 )

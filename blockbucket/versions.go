@@ -27,12 +27,12 @@ const (
 
 //msgp:tuple Version
 type Version struct {
-	Seq       uint64    `json:"seq" msg:"seq"`
-	ObjectId  string    `json:"object_id" msg:"object_id"`
-	Operation Operation `json:"operation" msg:"operation"`
-	Hash      string    `json:"hash" msg:"hash"`
-	Size      int64     `json:"size" msg:"size"`
-	CreatedAt time.Time `json:"created_at" msg:"created_at"`
+	Seq       uint64    `msg:"seq"`
+	ObjectId  string    `msg:"object_id"`
+	Operation Operation `msg:"operation"`
+	Hash      string    `msg:"hash"`
+	Size      int64     `msg:"size"`
+	CreatedAt time.Time `msg:"created_at"`
 }
 
 // BlobKey returns the blob storage key for this version: PatchKey() for updates,
@@ -66,12 +66,12 @@ func (v Version) IsVirtualFile() bool {
 
 //msgp:tuple Object
 type Object struct {
-	ObjectId  string    `json:"object_id" msg:"object_id"`
-	LatestSeq uint64    `json:"latest_seq" msg:"latest_seq"`
-	Hash      string    `json:"hash" msg:"hash"`
-	Size      int64     `json:"size" msg:"size"`
-	UpdatedAt time.Time `json:"updated_at" msg:"updated_at"`
-	CreatedAt time.Time `json:"created_at" msg:"created_at"`
+	ObjectId  string    `msg:"object_id"`
+	LatestSeq uint64    `msg:"latest_seq"`
+	Hash      string    `msg:"hash"`
+	Size      int64     `msg:"size"`
+	UpdatedAt time.Time `msg:"updated_at"`
+	CreatedAt time.Time `msg:"created_at"`
 }
 
 // BlobKey returns the blob storage key for the complete contents of this object.

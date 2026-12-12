@@ -22,7 +22,12 @@ var (
 	ErrCannotUnlinkLast    = basic(http.StatusBadRequest, "auth.cannot_unlink_last_provider")
 )
 
-// Object errors.
+// Server errors.
 func ErrFileSizeLimit(sizeLimit int64) TranslateError {
-	return based(http.StatusRequestEntityTooLarge, "object.file_size_limit", ContextMap{"sizeLimit": sizeLimit})
+	return based(http.StatusRequestEntityTooLarge, "server.file_size_limit", ContextMap{"sizeLimit": sizeLimit})
 }
+
+var (
+	ErrNotYourServer = basic(http.StatusForbidden, "server.not_your_server")
+	ErrHashMismatch  = basic(http.StatusBadRequest, "server.hash_mismatch")
+)

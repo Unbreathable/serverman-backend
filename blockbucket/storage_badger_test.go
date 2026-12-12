@@ -24,8 +24,9 @@ func TestBadgerStorage_PutGetDelete(t *testing.T) {
 	s := newTestStorage(t)
 
 	t.Run("invalid_key", func(t *testing.T) {
-		require.ErrorIs(t, s.Put("bad\x00key", bytes.NewReader(nil)), ErrInvalidKey)
-		_, err := s.Get("bad\x00key")
+		_, err := s.Put("bad\x00key", bytes.NewReader(nil))
+		require.ErrorIs(t, err, ErrInvalidKey)
+		_, err = s.Get("bad\x00key")
 		require.ErrorIs(t, err, ErrInvalidKey)
 		require.ErrorIs(t, s.Delete("bad\x00key"), ErrInvalidKey)
 	})
@@ -54,7 +55,9 @@ func TestBadgerStorage_PutGetDelete(t *testing.T) {
 
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			require.NoError(t, s.Put(tt.key, bytes.NewReader(tt.data)))
+			n, err := s.Put(tt.key, bytes.NewReader(tt.data))
+			require.NoError(t, err)
+			require.Equal(t, int64(len(tt.data)), n)
 
 			r, err := s.Get(tt.key)
 			require.NoError(t, err)
@@ -78,7 +81,8 @@ func TestBadgerStorage_OverwriteAndSnapshotIsolation(t *testing.T) {
 	_, err := rand.Read(v1)
 	require.NoError(t, err)
 
-	require.NoError(t, s.Put("file", bytes.NewReader(v1)))
+	_, err = s.Put("file", bytes.NewReader(v1))
+	require.NoError(t, err)
 
 	// Open reader on v1 and read a small prefix before overwriting
 	r1, err := s.Get("file")
@@ -90,7 +94,8 @@ func TestBadgerStorage_OverwriteAndSnapshotIsolation(t *testing.T) {
 	require.NoError(t, err)
 
 	// Overwrite with v2 while r1 is still open
-	require.NoError(t, s.Put("file", bytes.NewReader(v2)))
+	_, err = s.Put("file", bytes.NewReader(v2))
+	require.NoError(t, err)
 
 	// Finish reading v1 — should still see the complete v1 snapshot
 	rest, err := io.ReadAll(r1)
@@ -113,7 +118,8 @@ func TestBadgerStorage_ReadAt(t *testing.T) {
 	data := make([]byte, 2*chunkSize+1024)
 	_, err := rand.Read(data)
 	require.NoError(t, err)
-	require.NoError(t, s.Put("file", bytes.NewReader(data)))
+	_, err = s.Put("file", bytes.NewReader(data))
+	require.NoError(t, err)
 
 	r, err := s.Get("file")
 	require.NoError(t, err)
@@ -167,11 +173,13 @@ func BenchmarkBadgerStorage_PutGet(b *testing.B) {
 			b.SetBytes(tc.size)
 			b.ResetTimer()
 			for b.Loop() {
-				require.NoError(b, s.Put("bench", bytes.NewReader(payload)))
+				_, err := s.Put("bench", bytes.NewReader(payload))
+				require.NoError(b, err)
 			}
 		})
 
-		require.NoError(b, s.Put("bench", bytes.NewReader(payload)))
+		_, err := s.Put("bench", bytes.NewReader(payload))
+		require.NoError(b, err)
 
 		b.Run("Get_"+tc.name, func(b *testing.B) {
 			b.SetBytes(tc.size)

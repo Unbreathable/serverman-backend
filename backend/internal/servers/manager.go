@@ -21,6 +21,14 @@ func NewServerManager(dataDir string) *ServerManager {
 	}
 }
 
+// Get returns an already-open server without creating or opening one from disk.
+func (m *ServerManager) Get(id string) (*Server, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	s, ok := m.servers[id]
+	return s, ok
+}
+
 func (m *ServerManager) GetOrOpen(id string) (*Server, error) {
 	m.mu.RLock()
 	if s, ok := m.servers[id]; ok {

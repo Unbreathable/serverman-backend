@@ -30,7 +30,8 @@ func TestCreatePatchAndApplyPatch(t *testing.T) {
 	targetKey := CompleteBlobKey(FileObjectId("mods/test.jar"))
 	patchKey := PatchBlobKey(FileObjectId("mods/test.jar"), expectedHash)
 
-	require.NoError(t, s.Put(targetKey, bytes.NewReader(oldData)))
+	_, err = s.Put(targetKey, bytes.NewReader(oldData))
+	require.NoError(t, err)
 
 	newFilePath := filepath.Join(t.TempDir(), "new.bytes")
 	require.NoError(t, os.WriteFile(newFilePath, newData, 0o644))
@@ -87,7 +88,8 @@ func BenchmarkDiffAndPatch(b *testing.B) {
 		require.NoError(b, os.WriteFile(newFilePath, newData, 0o644))
 
 		require.NoError(b, s.db.DropAll())
-		require.NoError(b, s.Put(targetKey, bytes.NewReader(oldData)))
+		_, err := s.Put(targetKey, bytes.NewReader(oldData))
+		require.NoError(b, err)
 
 		b.Run("CreatePatch_"+tc.name, func(b *testing.B) {
 			b.SetBytes(tc.size)
@@ -98,7 +100,7 @@ func BenchmarkDiffAndPatch(b *testing.B) {
 			}
 		})
 
-		_, err := CreatePatch(s, targetKey, newFilePath, patchKey)
+		_, err = CreatePatch(s, targetKey, newFilePath, patchKey)
 		require.NoError(b, err)
 
 		b.Run("ApplyPatch_"+tc.name, func(b *testing.B) {
@@ -106,7 +108,8 @@ func BenchmarkDiffAndPatch(b *testing.B) {
 			b.ResetTimer()
 			for b.Loop() {
 				b.StopTimer()
-				require.NoError(b, s.Put(targetKey, bytes.NewReader(oldData)))
+				_, err := s.Put(targetKey, bytes.NewReader(oldData))
+				require.NoError(b, err)
 				b.StartTimer()
 				require.NoError(b, ApplyPatch(s, targetKey, patchKey, expectedHash))
 			}

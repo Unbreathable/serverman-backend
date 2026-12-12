@@ -29,14 +29,19 @@ type hashVerifyReader struct {
 	expected string
 }
 
+// HashFromHasher returns the hex-encoded xxh3-128 digest from h.
+func HashFromHasher(h *xxh3.Hasher) string {
+	sum := h.Sum128().Bytes()
+	return hex.EncodeToString(sum[:])
+}
+
 func (h *hashVerifyReader) Read(p []byte) (int, error) {
 	n, err := h.r.Read(p)
 	if n > 0 {
 		_, _ = h.hasher.Write(p[:n])
 	}
 	if err == io.EOF && h.expected != "" {
-		sum := h.hasher.Sum128().Bytes()
-		if got := hex.EncodeToString(sum[:]); got != h.expected {
+		if got := HashFromHasher(h.hasher); got != h.expected {
 			return n, fmt.Errorf("hash mismatch: got %s, want %s", got, h.expected)
 		}
 	}
@@ -75,7 +80,7 @@ func ApplyPatch(store Storage, targetKey, patchKey, expectedHash string) error {
 		pw.CloseWithError(err)
 	}()
 
-	if err := store.Put(targetKey, NewHashVerifyReader(pr, expectedHash)); err != nil {
+	if _, err := store.Put(targetKey, NewHashVerifyReader(pr, expectedHash)); err != nil {
 		_ = pr.CloseWithError(err)
 		return fmt.Errorf("put patched %q: %w", targetKey, err)
 	}
@@ -108,10 +113,10 @@ func CreatePatch(store Storage, oldKey, filePath, patchKey string) (int64, error
 		pw.CloseWithError(err)
 	}()
 
-	cr := &countingReader{r: pr}
-	if err := store.Put(patchKey, cr); err != nil {
+	size, err := store.Put(patchKey, pr)
+	if err != nil {
 		_ = pr.CloseWithError(err)
 		return 0, fmt.Errorf("put patch %q: %w", patchKey, err)
 	}
-	return cr.n, nil
+	return size, nil
 }
