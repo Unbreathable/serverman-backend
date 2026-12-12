@@ -28,7 +28,8 @@ func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket
 
 	router.Route("versions_since", VersionsSince)
 	router.RouteNoRequest("versions_all", VersionsAll)
-	router.RoutePing("stop_hosting", StopHosting)
+	router.RouteOkNoRequest("start_hosting", StartHosting)
+	router.RouteOkNoRequest("stop_hosting", StopHosting)
 
 	return websocket_transporter.NewTransporter(router, websocket_transporter.Config[Data]{
 		HandshakeFunc: func(r *http.Request) (Data, bool) {
@@ -60,14 +61,14 @@ func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket
 
 			// Lock the server to this user
 			data := session.Data()
-			var locked bool
-			data.OwnToken, locked = data.Server.Lock(data.OwnToken, a)
+			var hosted bool
+			data.OwnToken, hosted = data.Server.OnConnect(data.OwnToken, a)
 			session.SetData(data)
 
 			// Tell the user whether or not they need to host
 			_ = data.Server.Events.Send(data.OwnToken, servers.CreateWelcomeEvent(blockbucket.WelcomeEvent{
-				Token: data.OwnToken,
-				Host:  locked,
+				Token:  data.OwnToken,
+				Hosted: hosted,
 			}))
 		},
 		DisconnectHandler: func(session *neoroute.Session[Data]) {

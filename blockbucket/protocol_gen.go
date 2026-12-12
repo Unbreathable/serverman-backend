@@ -439,9 +439,9 @@ func (z *WelcomeEvent) DecodeMsg(dc *msgp.Reader) (err error) {
 		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
 		return
 	}
-	z.Host, err = dc.ReadBool()
+	z.Hosted, err = dc.ReadBool()
 	if err != nil {
-		err = msgp.WrapError(err, "Host")
+		err = msgp.WrapError(err, "Hosted")
 		return
 	}
 	z.Token, err = dc.ReadString()
@@ -459,9 +459,9 @@ func (z WelcomeEvent) EncodeMsg(en *msgp.Writer) (err error) {
 	if err != nil {
 		return
 	}
-	err = en.WriteBool(z.Host)
+	err = en.WriteBool(z.Hosted)
 	if err != nil {
-		err = msgp.WrapError(err, "Host")
+		err = msgp.WrapError(err, "Hosted")
 		return
 	}
 	err = en.WriteString(z.Token)
@@ -477,7 +477,7 @@ func (z WelcomeEvent) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 2
 	o = append(o, 0x92)
-	o = msgp.AppendBool(o, z.Host)
+	o = msgp.AppendBool(o, z.Hosted)
 	o = msgp.AppendString(o, z.Token)
 	return
 }
@@ -494,9 +494,9 @@ func (z *WelcomeEvent) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
 		return
 	}
-	z.Host, bts, err = msgp.ReadBoolBytes(bts)
+	z.Hosted, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
-		err = msgp.WrapError(err, "Host")
+		err = msgp.WrapError(err, "Hosted")
 		return
 	}
 	z.Token, bts, err = msgp.ReadStringBytes(bts)

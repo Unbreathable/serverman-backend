@@ -27,6 +27,14 @@ func (c *FileStreamConnector) SendVersionsSince(payload blockbucket.VersionsSinc
 	return c.client.Send[blockbucket.VersionsSinceResponse]("versions_since", &payload, options...)
 }
 
+func (c *FileStreamConnector) SendStartHosting(options ...func(*client.RequestOptions)) error {
+	return c.client.SendOkNoRequest("start_hosting", options...)
+}
+
+func (c *FileStreamConnector) SendStopHosting(options ...func(*client.RequestOptions)) error {
+	return c.client.SendOkNoRequest("stop_hosting", options...)
+}
+
 func (c *FileStreamConnector) OnDisconnected(handler func(c *client.Ctx, data blockbucket.DisconnectedEvent)) {
 	c.client.Receive("disconnected", handler)
 }

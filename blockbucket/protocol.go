@@ -28,6 +28,6 @@ type TokenGeneratedEvent struct {
 
 //msgp:tuple WelcomeEvent
 type WelcomeEvent struct {
-	Host  bool   `msg:"host"`
-	Token string `msg:"token"`
+	Hosted bool   `msg:"hosted"`
+	Token  string `msg:"token"`
 }
