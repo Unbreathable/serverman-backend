@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/url"
@@ -10,7 +9,6 @@ import (
 	"path/filepath"
 
 	"github.com/Unbreathable/serverman-backend/blockbucket"
-	"github.com/zeebo/xxh3"
 	"golang.org/x/sync/errgroup"
 	"resty.dev/v3"
 )
@@ -40,7 +38,47 @@ func stateSync(ctx context.Context, d *data, _ ServerState, _ input) (ServerStat
 	}
 	d.syncers = []Syncer{sync1}
 
-	// 1. Download all files (4 download goroutines in parallel)
+	// 1. Filter version history to only leave what's needed (collapse updates to create if > 5, no deletes + updates before delete / create, etc.)
+	type versionStats struct {
+		keepFrom    uint64
+		updateCount int
+		latestSeq   uint64
+	}
+
+	stats := make(map[string]versionStats)
+	for _, v := range d.versions {
+		st := stats[v.ObjectId]
+
+		st.latestSeq = v.Seq
+		switch v.Operation {
+		case blockbucket.OperationCreate, blockbucket.OperationDelete:
+			st.keepFrom = v.Seq
+			st.updateCount = 0
+		case blockbucket.OperationUpdate:
+			st.updateCount++
+		}
+
+		stats[v.ObjectId] = st
+	}
+
+	// Do the actual compaction pass, we write the beginning of the array full of all of the things we want to keep, and then later slice it down to the length of items we wanted.
+	n := 0
+	for _, v := range d.versions {
+		st := stats[v.ObjectId]
+		if st.updateCount > 5 {
+			if v.Seq != st.latestSeq {
+				continue
+			}
+			v.Operation = blockbucket.OperationCreate
+		} else if v.Seq < st.keepFrom {
+			continue
+		}
+		d.versions[n] = v
+		n++
+	}
+	d.versions = d.versions[:n]
+
+	// 2. Download all creates and patches (4 download goroutines in parallel)
 	client := resty.New()
 	defer client.Close()
 	g, gctx := errgroup.WithContext(ctx)
@@ -61,16 +99,6 @@ func stateSync(ctx context.Context, d *data, _ ServerState, _ input) (ServerStat
 		})
 	}
 
-	// TODO: Now start applying patches from the updates
-
-	// When the context was cancelled while we were downloading or the err group has an error, go to error
-	if err := g.Wait(); err != nil {
-		return StateError, err
-	}
-	if err := ctx.Err(); err != nil {
-		return StateError, err
-	}
-
 	cleanOutStorage := func() {
 		for _, v := range d.versions {
 			if v.Operation == blockbucket.OperationDelete || !v.IsRealFile() {
@@ -80,29 +108,74 @@ func stateSync(ctx context.Context, d *data, _ ServerState, _ input) (ServerStat
 		}
 	}
 
-	// 2. Commit
-	if err := d.vm.Import(d.versions...); err != nil {
+	// Wrap in a function so we can cleanly call cleanOutStorage after an err
+	if err := func() error {
+
+		// When the context was cancelled while we were downloading or the err group has an error, go to error
+		if err := g.Wait(); err != nil {
+			return fmt.Errorf("downloading: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("download state machine exit: %w", err)
+		}
+
+		// 2.1 Do updates directly in the storage (future TODO: Run in parallel, but we need to do sorting before, kinda annoying for now)
+		for _, v := range d.versions {
+			if !v.IsRealFile() {
+				continue
+			}
+
+			switch v.Operation {
+			case blockbucket.OperationCreate:
+				// Nothing to do, we already downloaded the blob
+			case blockbucket.OperationUpdate:
+				// Apply the patch to the blob in storage
+				if err := blockbucket.ApplyPatch(d.storage, v.CompleteKey(), v.PatchKey(), v.Hash); err != nil {
+					return fmt.Errorf("apply patch: %w", err)
+				}
+				_ = d.storage.Delete(v.PatchKey())
+			case blockbucket.OperationDelete:
+				_ = d.storage.Delete(v.CompleteKey())
+			default:
+				return fmt.Errorf("unexpected operation %d for object %s", v.Operation, v.ObjectId)
+			}
+		}
+
+		// 3. Commit
+		if err := d.vm.Import(d.versions...); err != nil {
+			return fmt.Errorf("commit: %w", err)
+		}
+
+		return nil
+	}(); err != nil {
 		cleanOutStorage()
-		return StateError, fmt.Errorf("commit: %w", err)
+		return StateError, err
 	}
 
-	// 3. Load files folder
+	// 4. Load files folder
 	filesFolder := filepath.Join(d.serverDir, "files")
 	if err := os.RemoveAll(filesFolder); err != nil {
-		cleanOutStorage()
 		return StateError, fmt.Errorf("remove files folder: %w", err)
 	}
 	objects, err := d.vm.GetObjects()
 	if err != nil {
-		cleanOutStorage()
 		return StateError, fmt.Errorf("get objects: %w", err)
 	}
 	for _, obj := range objects {
-		obj.FilePath(filesFolder)
-		obj.BlobKey()
+		if !obj.IsRealFile() {
+			continue
+		}
+
+		path, err := obj.FilePath(filesFolder)
+		if err != nil {
+			return StateError, fmt.Errorf("get file path for object %s: %w", obj.ObjectId, err)
+		}
+		if err := writeObjectToDisk(d.storage, obj.BlobKey(), path); err != nil {
+			return StateError, fmt.Errorf("get blob %s: %w", obj.BlobKey(), err)
+		}
 	}
 
-	// 4. Start all the syncers
+	// 5. Start all the syncers
 	d.syncCtx, d.syncCancel = context.WithCancel(d.ctx)
 	d.syncErr = make(chan error, len(d.syncers))
 
@@ -128,26 +201,6 @@ func stateSync(ctx context.Context, d *data, _ ServerState, _ input) (ServerStat
 	return StateStarting, nil
 }
 
-type hashVerifyReader struct {
-	r        io.Reader
-	hasher   *xxh3.Hasher
-	expected string
-}
-
-func (h *hashVerifyReader) Read(p []byte) (int, error) {
-	n, err := h.r.Read(p)
-	if n > 0 {
-		_, _ = h.hasher.Write(p[:n])
-	}
-	if err == io.EOF && h.expected != "" {
-		sum := h.hasher.Sum128().Bytes()
-		if got := hex.EncodeToString(sum[:]); got != h.expected {
-			return n, fmt.Errorf("hash mismatch: got %s, want %s", got, h.expected)
-		}
-	}
-	return n, err
-}
-
 func downloadToStorage(ctx context.Context, httpClient *resty.Client, store blockbucket.Storage, url *url.URL, key, expectedHash string) error {
 	downloadUrl := url.JoinPath(key).String()
 	resp, err := httpClient.R().
@@ -163,9 +216,27 @@ func downloadToStorage(ctx context.Context, httpClient *resty.Client, store bloc
 		return fmt.Errorf("download %s: unexpected status %s", downloadUrl, resp.Status())
 	}
 
-	return store.Put(key, &hashVerifyReader{
-		r:        resp.Body,
-		hasher:   xxh3.New(),
-		expected: expectedHash,
-	})
+	return store.Put(key, blockbucket.NewHashVerifyReader(resp.Body, expectedHash))
+}
+
+func writeObjectToDisk(store blockbucket.Storage, key, destPath string) error {
+	r, err := store.Get(key)
+	if err != nil {
+		return fmt.Errorf("get %q: %w", key, err)
+	}
+	defer r.Close()
+
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return fmt.Errorf("mkdir %q: %w", destPath, err)
+	}
+
+	f, err := os.Create(destPath)
+	if err != nil {
+		return fmt.Errorf("create %q: %w", destPath, err)
+	}
+	if _, err := io.Copy(f, r); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("write %q: %w", destPath, err)
+	}
+	return f.Close()
 }

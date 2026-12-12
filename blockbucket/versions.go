@@ -35,13 +35,23 @@ type Version struct {
 	CreatedAt time.Time `json:"created_at" msg:"created_at"`
 }
 
-// BlobKey returns the blob storage key for this version: "patch:<seq>" for updates,
-// or "complete:<object_id>" otherwise.
+// BlobKey returns the blob storage key for this version: PatchKey() for updates,
+// or CompleteKey() otherwise.
 func (v Version) BlobKey() string {
 	if v.Operation == OperationUpdate {
-		return PatchBlobKey(v.Seq)
+		return v.PatchKey()
 	}
+	return v.CompleteKey()
+}
+
+// CompleteKey returns the blob storage key for the complete object ("complete:<object_id>").
+func (v Version) CompleteKey() string {
 	return CompleteBlobKey(v.ObjectId)
+}
+
+// PatchKey returns the blob storage key for this version's update patch ("patch:<object_id>:<hash>").
+func (v Version) PatchKey() string {
+	return PatchBlobKey(v.ObjectId, v.Hash)
 }
 
 // IsRealFile reports whether this version refers to a regular file under the server's files directory.

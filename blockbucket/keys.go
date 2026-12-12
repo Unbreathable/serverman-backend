@@ -28,9 +28,9 @@ func CompleteBlobKey(objectId string) string {
 	return PrefixComplete + objectId
 }
 
-// PatchBlobKey returns the blob storage key for an update patch at the given sequence number.
-func PatchBlobKey(seq uint64) string {
-	return fmt.Sprintf("%s%d", PrefixPatch, seq)
+// PatchBlobKey returns the blob storage key for an update patch targeting objectId and hash.
+func PatchBlobKey(objectId, hash string) string {
+	return fmt.Sprintf("%s%s:%s", PrefixPatch, objectId, hash)
 }
 
 // IsRealFileId reports whether objectId refers to a regular file under the server's files directory.
