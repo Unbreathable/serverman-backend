@@ -21,3 +21,8 @@ var (
 	ErrProviderNotLinked   = basic(http.StatusNotFound, "auth.provider_not_linked")
 	ErrCannotUnlinkLast    = basic(http.StatusBadRequest, "auth.cannot_unlink_last_provider")
 )
+
+// Object errors.
+func ErrFileSizeLimit(sizeLimit int64) TranslateError {
+	return based(http.StatusRequestEntityTooLarge, "object.file_size_limit", ContextMap{"sizeLimit": sizeLimit})
+}

@@ -31,13 +31,6 @@ func downloadBaseUrl(u *url.URL, serverId string) *url.URL {
 // This is the state where we synchronize and do hash verification, although all of that really happens in the syncers.
 func stateSync(ctx context.Context, d *data, _ ServerState, _ input) (ServerState, error) {
 
-	// We create syncers here to catch errors early, we don't want to later cancel the sync cause of a dumb code mistake
-	sync1, err := NewNotificationSyncer()
-	if err != nil {
-		return StateError, fmt.Errorf("NewNotificationSyncer: %w", err)
-	}
-	d.syncers = []Syncer{sync1}
-
 	// 1. Filter version history to only leave what's needed (collapse updates to create if > 5, no deletes + updates before delete / create, etc.)
 	type versionStats struct {
 		keepFrom    uint64
@@ -176,11 +169,19 @@ func stateSync(ctx context.Context, d *data, _ ServerState, _ input) (ServerStat
 	}
 
 	// 5. Start all the syncers
+	d.syncers = []Syncer{
+		&NotificationSyncer{
+			url:       d.url,
+			serverId:  filesFolder,
+			serverDir: d.serverDir,
+			vm:        d.vm,
+		},
+	}
 	d.syncCtx, d.syncCancel = context.WithCancel(d.ctx)
 	d.syncErr = make(chan error, len(d.syncers))
 
 	for _, s := range d.syncers {
-		errCh, err := s.Start(d.syncCtx, d.versions)
+		errCh, err := s.Start(d.syncCtx)
 		if err != nil {
 			d.syncCancel()
 			return StateError, fmt.Errorf("start syncer: %w", err)

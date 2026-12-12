@@ -11,7 +11,7 @@ import (
 func SetupRoutes(ctx internal.RouteContext, g *echo.Group) {
 
 	// Server routes (filestream WebSocket transporter + HTTP blob download)
-	servers.SetupRoutes(g.Group("/servers"))
+	servers.SetupRoutes(ctx, g.Group("/servers"))
 
 	// Health check
 	g.GET("/health", func(c echo.Context) error {

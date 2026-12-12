@@ -1,17 +1,16 @@
-package servers
+package objects
 
 import (
 	"errors"
 	"net/http"
 
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
-	"github.com/Unbreathable/serverman-backend/backend/routes/servers/filestream"
+	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
-	"github.com/dgraph-io/badger/v4"
 	"github.com/labstack/echo/v4"
 )
 
-func download(mgr *filestream.ServerManager) echo.HandlerFunc {
+func put(mgr *servers.ServerManager) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		id := c.Param("id")
 		if id == "" || len(id) > 100 {
@@ -28,18 +27,18 @@ func download(mgr *filestream.ServerManager) echo.HandlerFunc {
 			return localization.ErrServerError.Base(err)
 		}
 
-		r, err := data.Storage.Get(key)
-		if err != nil {
-			if errors.Is(err, blockbucket.ErrInvalidKey) {
-				return localization.ErrInvalidRequest
-			}
-			if errors.Is(err, badger.ErrKeyNotFound) {
-				return localization.ErrNotFound
+		// Read only as many bytes as we want and put them in there
+		body := http.MaxBytesReader(c.Response(), c.Request().Body, blockbucket.MaxFileSize)
+		defer body.Close()
+		if err := data.Storage.Put(key, body); err != nil {
+			if errors.Is(err, &http.MaxBytesError{}) {
+				return localization.ErrFileSizeLimit(blockbucket.MaxFileSize).Base(err)
 			}
 			return localization.ErrServerError.Base(err)
 		}
-		defer r.Close()
 
-		return c.Stream(http.StatusOK, "application/octet-stream", r)
+		// TODO: Version history save
+
+		return nil
 	}
 }

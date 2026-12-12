@@ -9,9 +9,9 @@ import (
 
 // VersionsAll returns the latest versions of all objects that currently exist.
 func VersionsAll(ctx *neoroute.ResCtx[Data, *blockbucket.VersionsSinceResponse]) error {
-	data := ctx.Session().Data()
+	server := ctx.Session().Data()
 
-	versions, _, err := data.VM.LatestVersions()
+	versions, _, err := server.Server.VM.LatestVersions()
 	if err != nil {
 		return fmt.Errorf("get versions: %w", err)
 	}

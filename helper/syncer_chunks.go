@@ -20,7 +20,7 @@ func NewChunkSyncer() (*ChunkSyncer, error) {
 }
 
 // Start implements [Syncer].
-func (e *ChunkSyncer) Start(ctx context.Context, versions []blockbucket.Version) (<-chan error, error) {
+func (e *ChunkSyncer) Start(ctx context.Context) (<-chan error, error) {
 	_, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, fmt.Errorf("fsnotify: %w", err)
