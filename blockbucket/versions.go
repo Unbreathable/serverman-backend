@@ -3,12 +3,17 @@ package blockbucket
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
 )
 
-var ErrNotFound = errors.New("object not found")
+var (
+	ErrNotFound    = errors.New("object not found")
+	ErrInvalidPath = errors.New("invalid object file path")
+)
 
 type Operation uint8
 
@@ -30,6 +35,25 @@ type Version struct {
 	CreatedAt time.Time `json:"created_at" msg:"created_at"`
 }
 
+// BlobKey returns the blob storage key for this version: "patch:<seq>" for updates,
+// or "complete:<object_id>" otherwise.
+func (v Version) BlobKey() string {
+	if v.Operation == OperationUpdate {
+		return PatchBlobKey(v.Seq)
+	}
+	return CompleteBlobKey(v.ObjectId)
+}
+
+// IsRealFile reports whether this version refers to a regular file under the server's files directory.
+func (v Version) IsRealFile() bool {
+	return IsRealFileId(v.ObjectId)
+}
+
+// IsVirtualFile reports whether this version refers to a virtual (non-filesystem) object.
+func (v Version) IsVirtualFile() bool {
+	return IsVirtualFileId(v.ObjectId)
+}
+
 //msgp:tuple Object
 type Object struct {
 	ObjectId  string    `json:"object_id" msg:"object_id"`
@@ -38,6 +62,37 @@ type Object struct {
 	Size      int64     `json:"size" msg:"size"`
 	UpdatedAt time.Time `json:"updated_at" msg:"updated_at"`
 	CreatedAt time.Time `json:"created_at" msg:"created_at"`
+}
+
+// BlobKey returns the blob storage key for the complete contents of this object.
+func (o Object) BlobKey() string {
+	return CompleteBlobKey(o.ObjectId)
+}
+
+// IsRealFile reports whether this object represents a regular file under the server's files directory.
+func (o Object) IsRealFile() bool {
+	return IsRealFileId(o.ObjectId)
+}
+
+// IsVirtualFile reports whether this object represents a virtual (non-filesystem) object.
+func (o Object) IsVirtualFile() bool {
+	return IsVirtualFileId(o.ObjectId)
+}
+
+// FilePath resolves the on-disk destination path for a real file object under baseDir.
+// Returns ErrInvalidPath if the object is not a real file, is empty, or attempts path traversal outside baseDir.
+func (o Object) FilePath(baseDir string) (string, error) {
+	rel, ok := strings.CutPrefix(o.ObjectId, PrefixFile)
+	if !ok || rel == "" {
+		return "", ErrInvalidPath
+	}
+
+	cleaned := filepath.Clean(filepath.FromSlash(rel))
+	if cleaned == "." || cleaned == ".." || filepath.IsAbs(cleaned) || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+		return "", ErrInvalidPath
+	}
+
+	return filepath.Join(baseDir, cleaned), nil
 }
 
 var (

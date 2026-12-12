@@ -1,17 +1,21 @@
 package blockbucket
 
 import (
+	"errors"
 	"io"
 	"os"
+	"sync"
 
 	"github.com/dgraph-io/badger/v4"
 )
 
 type chunkReader struct {
+	mu          sync.Mutex
 	txn         *badger.Txn
 	key         string
 	version     int64
 	totalChunks int32
+	size        int64
 
 	currentChunk int32
 	buf          []byte // holds only the current chunk (reused across chunks)
@@ -20,6 +24,9 @@ type chunkReader struct {
 }
 
 func (r *chunkReader) Read(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	if r.closed {
 		return 0, os.ErrClosed
 	}
@@ -77,7 +84,57 @@ func (r *chunkReader) readChunkIntoBuf(chunk int32) error {
 	return err
 }
 
+func (r *chunkReader) Size() int64 {
+	return r.size
+}
+
+func (r *chunkReader) ReadAt(p []byte, off int64) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.closed {
+		return 0, os.ErrClosed
+	}
+	if off < 0 {
+		return 0, errors.New("negative offset")
+	}
+	if off >= r.size {
+		return 0, io.EOF
+	}
+
+	written := 0
+	for written < len(p) && off < r.size {
+		chunk := int32(off / chunkSize)
+		chunkOff := int(off % chunkSize)
+
+		item, err := r.txn.Get(chunkKey(r.key, r.version, chunk))
+		if err != nil {
+			return written, err
+		}
+		err = item.Value(func(val []byte) error {
+			if chunkOff >= len(val) {
+				return io.ErrUnexpectedEOF
+			}
+			n := copy(p[written:], val[chunkOff:])
+			written += n
+			off += int64(n)
+			return nil
+		})
+		if err != nil {
+			return written, err
+		}
+	}
+
+	if written < len(p) {
+		return written, io.EOF
+	}
+	return written, nil
+}
+
 func (r *chunkReader) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	if r.closed {
 		return nil
 	}

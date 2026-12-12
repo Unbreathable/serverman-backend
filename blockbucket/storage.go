@@ -10,6 +10,12 @@ var (
 	ErrInvalidKey = errors.New("invalid key")
 )
 
+type BlobReader interface {
+	io.ReadCloser
+	io.ReaderAt
+	Size() int64
+}
+
 type Storage interface {
 	// Put should write the entire reader to the storage backend under the given key.
 	//
@@ -17,7 +23,7 @@ type Storage interface {
 	Put(key string, r io.Reader) error
 
 	// Get should get the current version from the storage backend.
-	Get(key string) (io.ReadCloser, error)
+	Get(key string) (BlobReader, error)
 
 	// Delete gets rid of the thing at the key.
 	Delete(key string) error

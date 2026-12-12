@@ -107,6 +107,37 @@ func TestBadgerStorage_OverwriteAndSnapshotIsolation(t *testing.T) {
 	require.Equal(t, v2, gotV2)
 }
 
+func TestBadgerStorage_ReadAt(t *testing.T) {
+	s := newTestStorage(t)
+
+	data := make([]byte, 2*chunkSize+1024)
+	_, err := rand.Read(data)
+	require.NoError(t, err)
+	require.NoError(t, s.Put("file", bytes.NewReader(data)))
+
+	r, err := s.Get("file")
+	require.NoError(t, err)
+	defer r.Close()
+
+	require.Equal(t, int64(len(data)), r.Size())
+
+	// Read across a 4 MB chunk boundary
+	off := int64(chunkSize - 512)
+	buf := make([]byte, 1024)
+	n, err := r.ReadAt(buf, off)
+	require.NoError(t, err)
+	require.Equal(t, 1024, n)
+	require.Equal(t, data[off:off+1024], buf)
+
+	// Read past end returns partial bytes + io.EOF
+	tailOff := int64(len(data) - 256)
+	tailBuf := make([]byte, 512)
+	n, err = r.ReadAt(tailBuf, tailOff)
+	require.ErrorIs(t, err, io.EOF)
+	require.Equal(t, 256, n)
+	require.Equal(t, data[tailOff:], tailBuf[:n])
+}
+
 func BenchmarkBadgerStorage_PutGet(b *testing.B) {
 	sizes := []struct {
 		name string

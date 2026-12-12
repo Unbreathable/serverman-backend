@@ -237,7 +237,7 @@ func (b *BadgerStorage) setMeta(key string, meta FileMeta) error {
 }
 
 // Get implements [Storage].
-func (b *BadgerStorage) Get(key string) (io.ReadCloser, error) {
+func (b *BadgerStorage) Get(key string) (BlobReader, error) {
 	if strings.ContainsRune(key, '\x00') {
 		return nil, ErrInvalidKey
 	}
@@ -261,6 +261,7 @@ func (b *BadgerStorage) Get(key string) (io.ReadCloser, error) {
 		key:         key,
 		version:     meta.Version,
 		totalChunks: meta.Chunks,
+		size:        meta.Size,
 	}, nil
 }
 
