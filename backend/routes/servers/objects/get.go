@@ -10,7 +10,7 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-func get(c echo.Context) error {
+func getObject(c echo.Context) error {
 	key := c.Param("*")
 	server := getServer(c)
 	r, err := server.Storage.Get(key)

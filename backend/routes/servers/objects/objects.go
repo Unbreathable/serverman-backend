@@ -41,8 +41,10 @@ func SetupRoutes(ctx internal.RouteContext, serverMan *servers.ServerManager, g 
 		}
 	})
 
-	g.GET("/*", get)
-	g.PUT("/*", put)
+	g.GET("/*", getObject)
+	g.PUT("/*", putObject)
+	g.PATCH("/*", patchObject)
+	g.DELETE("/*", deleteObject)
 }
 
 func getServer(c echo.Context) *servers.Server {

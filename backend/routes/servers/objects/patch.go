@@ -2,17 +2,16 @@ package objects
 
 import (
 	"errors"
-	"io"
 	"net/http"
+	"strings"
 
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/util"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/labstack/echo/v4"
-	"github.com/zeebo/xxh3"
 )
 
-func patch(c echo.Context) error {
+func patchObject(c echo.Context) error {
 	key := c.Param("*")
 	hash := c.Request().Header.Get("Object-Hash")
 	if hash == "" {
@@ -28,33 +27,47 @@ func patch(c echo.Context) error {
 	body := http.MaxBytesReader(c.Response(), c.Request().Body, blockbucket.MaxPatchSize)
 	defer body.Close()
 
-	// 1. Write the new patch into storage
+	// Verify the object exists and generate patch id
+	ok, err := server.Storage.Exists(blockbucket.CompleteBlobKey(key))
+	if err != nil || !ok {
+		return localization.ErrInvalidRequest
+	}
+	var patchId string
+	for {
+		patchId = util.RandomToken(10)
+		exists, err := server.Storage.Exists(blockbucket.PatchBlobKey(key, patchId))
+		if err != nil {
+			return localization.ErrServerError.Base(err)
+		}
+		if !exists {
+			break
+		}
+	}
 
-	// 2. Patch on top of existing storage
-	hasher := xxh3.New()
-	size, err := server.Storage.Put(blockbucket.CompleteBlobKey(key), io.TeeReader(body, hasher))
+	// 1. Write the new patch into storage
+	_, err = server.Storage.Put(blockbucket.PatchBlobKey(key, patchId), body)
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			return localization.ErrFileSizeLimit(blockbucket.MaxFileSize).Base(err)
+			return localization.ErrFileSizeLimit(blockbucket.MaxPatchSize).Base(err)
+		}
+		return err
+	}
+
+	// 2. Patch on top of existing storage
+	size, err := blockbucket.ApplyPatch(server.Storage, blockbucket.CompleteBlobKey(key), blockbucket.PatchBlobKey(key, patchId), hash)
+	if err != nil {
+		_ = server.Storage.Delete(blockbucket.PatchBlobKey(key, patchId))
+		if strings.Contains(err.Error(), "hash mismatch") {
+			return localization.ErrInvalidRequest.Base(err)
 		}
 		return err
 	}
 
 	// 3. Commit in version history
-	hasher := xxh3.New()
-	size, err := server.Storage.Put(blockbucket.CompleteBlobKey(key), io.TeeReader(body, hasher))
+	v, err := server.VM.Update(key, patchId, hash, size)
 	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			return localization.ErrFileSizeLimit(blockbucket.MaxFileSize).Base(err)
-		}
-		return err
-	}
-
-	v, err := server.VM.Create(key, blockbucket.HashFromHasher(hasher), size)
-	if err != nil {
-		_ = server.Storage.Delete(blockbucket.CompleteBlobKey(key))
+		_ = server.Storage.Delete(blockbucket.PatchBlobKey(key, patchId))
 		return err
 	}
 

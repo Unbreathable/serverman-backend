@@ -41,7 +41,9 @@ func TestCreatePatchAndApplyPatch(t *testing.T) {
 	require.Greater(t, patchSize, int64(0))
 	require.Less(t, patchSize, int64(len(newData)/10))
 
-	require.NoError(t, ApplyPatch(s, targetKey, patchKey, expectedHash))
+	patchedSize, err := ApplyPatch(s, targetKey, patchKey, expectedHash)
+	require.NoError(t, err)
+	require.Equal(t, int64(len(newData)), patchedSize)
 
 	r, err := s.Get(targetKey)
 	require.NoError(t, err)
@@ -111,7 +113,8 @@ func BenchmarkDiffAndPatch(b *testing.B) {
 				_, err := s.Put(targetKey, bytes.NewReader(oldData))
 				require.NoError(b, err)
 				b.StartTimer()
-				require.NoError(b, ApplyPatch(s, targetKey, patchKey, expectedHash))
+				_, err = ApplyPatch(s, targetKey, patchKey, expectedHash)
+				require.NoError(b, err)
 			}
 		})
 	}

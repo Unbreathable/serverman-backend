@@ -12,7 +12,7 @@ import (
 	"github.com/zeebo/xxh3"
 )
 
-func put(c echo.Context) error {
+func putObject(c echo.Context) error {
 	key := c.Param("*")
 	hash := c.Request().Header.Get("Object-Hash")
 	if hash == "" {

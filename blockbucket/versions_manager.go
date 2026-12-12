@@ -166,10 +166,11 @@ func (vm *VersionManager) Create(objectId string, hash string, size int64) (Vers
 }
 
 // Update records an update operation and updates the object metadata.
-func (vm *VersionManager) Update(objectId string, hash string, size int64) (Version, error) {
+func (vm *VersionManager) Update(objectId string, patchId string, hash string, size int64) (Version, error) {
 	version := Version{
 		ObjectId:  objectId,
 		Operation: OperationUpdate,
+		PatchId:   patchId,
 		Hash:      hash,
 		Size:      size,
 		CreatedAt: time.Now().UTC(),

@@ -60,17 +60,18 @@ func (c *countingReader) Read(p []byte) (int, error) {
 }
 
 // ApplyPatch applies the patch stored at patchKey onto targetKey in store,
-// verifies expectedHash if non-empty, and writes the resulting complete object back to targetKey.
-func ApplyPatch(store Storage, targetKey, patchKey, expectedHash string) error {
+// verifies expectedHash if non-empty, writes the resulting complete object back to targetKey,
+// and returns the new object size in bytes.
+func ApplyPatch(store Storage, targetKey, patchKey, expectedHash string) (int64, error) {
 	oldReader, err := store.Get(targetKey)
 	if err != nil {
-		return fmt.Errorf("get target %q: %w", targetKey, err)
+		return 0, fmt.Errorf("get target %q: %w", targetKey, err)
 	}
 	defer oldReader.Close()
 
 	patchReader, err := store.Get(patchKey)
 	if err != nil {
-		return fmt.Errorf("get patch %q: %w", patchKey, err)
+		return 0, fmt.Errorf("get patch %q: %w", patchKey, err)
 	}
 	defer patchReader.Close()
 
@@ -80,11 +81,12 @@ func ApplyPatch(store Storage, targetKey, patchKey, expectedHash string) error {
 		pw.CloseWithError(err)
 	}()
 
-	if _, err := store.Put(targetKey, NewHashVerifyReader(pr, expectedHash)); err != nil {
+	size, err := store.Put(targetKey, NewHashVerifyReader(pr, expectedHash))
+	if err != nil {
 		_ = pr.CloseWithError(err)
-		return fmt.Errorf("put patched %q: %w", targetKey, err)
+		return 0, fmt.Errorf("put patched %q: %w", targetKey, err)
 	}
-	return nil
+	return size, nil
 }
 
 // CreatePatch computes a binary patch transforming oldKey in store into the file at filePath,

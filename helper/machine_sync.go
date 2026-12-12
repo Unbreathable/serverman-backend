@@ -123,7 +123,7 @@ func stateSync(ctx context.Context, d *data, _ ServerState, _ input) (ServerStat
 				// Nothing to do, we already downloaded the blob
 			case blockbucket.OperationUpdate:
 				// Apply the patch to the blob in storage
-				if err := blockbucket.ApplyPatch(d.storage, v.CompleteKey(), v.PatchKey(), v.Hash); err != nil {
+				if _, err := blockbucket.ApplyPatch(d.storage, v.CompleteKey(), v.PatchKey(), v.Hash); err != nil {
 					return fmt.Errorf("apply patch: %w", err)
 				}
 				_ = d.storage.Delete(v.PatchKey())

@@ -26,6 +26,9 @@ type Storage interface {
 	// Get should get the current version from the storage backend.
 	Get(key string) (BlobReader, error)
 
+	// Exists reports whether a blob exists at the given key.
+	Exists(key string) (bool, error)
+
 	// Delete gets rid of the thing at the key.
 	Delete(key string) error
 

@@ -268,6 +268,22 @@ func (b *BadgerStorage) Get(key string) (BlobReader, error) {
 	}, nil
 }
 
+// Exists implements [Storage].
+func (b *BadgerStorage) Exists(key string) (bool, error) {
+	if strings.ContainsRune(key, '\x00') {
+		return false, ErrInvalidKey
+	}
+
+	_, err := b.getMeta(key)
+	if err != nil {
+		if errors.Is(err, badger.ErrKeyNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // Delete implements [Storage].
 func (b *BadgerStorage) Delete(key string) error {
 	if strings.ContainsRune(key, '\x00') {

@@ -217,8 +217,8 @@ func (z *Version) DecodeMsg(dc *msgp.Reader) (err error) {
 		err = msgp.WrapError(err)
 		return
 	}
-	if zb0001 != 6 {
-		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
+	if zb0001 != 7 {
+		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
 		return
 	}
 	z.Seq, err = dc.ReadUint64()
@@ -240,6 +240,11 @@ func (z *Version) DecodeMsg(dc *msgp.Reader) (err error) {
 		}
 		z.Operation = Operation(zb0002)
 	}
+	z.PatchId, err = dc.ReadString()
+	if err != nil {
+		err = msgp.WrapError(err, "PatchId")
+		return
+	}
 	z.Hash, err = dc.ReadString()
 	if err != nil {
 		err = msgp.WrapError(err, "Hash")
@@ -260,8 +265,8 @@ func (z *Version) DecodeMsg(dc *msgp.Reader) (err error) {
 
 // EncodeMsg implements msgp.Encodable
 func (z *Version) EncodeMsg(en *msgp.Writer) (err error) {
-	// array header, size 6
-	err = en.Append(0x96)
+	// array header, size 7
+	err = en.Append(0x97)
 	if err != nil {
 		return
 	}
@@ -278,6 +283,11 @@ func (z *Version) EncodeMsg(en *msgp.Writer) (err error) {
 	err = en.WriteUint8(uint8(z.Operation))
 	if err != nil {
 		err = msgp.WrapError(err, "Operation")
+		return
+	}
+	err = en.WriteString(z.PatchId)
+	if err != nil {
+		err = msgp.WrapError(err, "PatchId")
 		return
 	}
 	err = en.WriteString(z.Hash)
@@ -301,11 +311,12 @@ func (z *Version) EncodeMsg(en *msgp.Writer) (err error) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Version) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 6
-	o = append(o, 0x96)
+	// array header, size 7
+	o = append(o, 0x97)
 	o = msgp.AppendUint64(o, z.Seq)
 	o = msgp.AppendString(o, z.ObjectId)
 	o = msgp.AppendUint8(o, uint8(z.Operation))
+	o = msgp.AppendString(o, z.PatchId)
 	o = msgp.AppendString(o, z.Hash)
 	o = msgp.AppendInt64(o, z.Size)
 	o = msgp.AppendTime(o, z.CreatedAt)
@@ -320,8 +331,8 @@ func (z *Version) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err)
 		return
 	}
-	if zb0001 != 6 {
-		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
+	if zb0001 != 7 {
+		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
 		return
 	}
 	z.Seq, bts, err = msgp.ReadUint64Bytes(bts)
@@ -342,6 +353,11 @@ func (z *Version) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 		z.Operation = Operation(zb0002)
+	}
+	z.PatchId, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "PatchId")
+		return
 	}
 	z.Hash, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
@@ -364,6 +380,6 @@ func (z *Version) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Version) Msgsize() (s int) {
-	s = 1 + msgp.Uint64Size + msgp.StringPrefixSize + len(z.ObjectId) + msgp.Uint8Size + msgp.StringPrefixSize + len(z.Hash) + msgp.Int64Size + msgp.TimeSize
+	s = 1 + msgp.Uint64Size + msgp.StringPrefixSize + len(z.ObjectId) + msgp.Uint8Size + msgp.StringPrefixSize + len(z.PatchId) + msgp.StringPrefixSize + len(z.Hash) + msgp.Int64Size + msgp.TimeSize
 	return
 }

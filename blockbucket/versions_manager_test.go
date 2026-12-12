@@ -32,7 +32,7 @@ func TestVersionManagerCreateUpdateDelete(t *testing.T) {
 	assert.False(t, v1.CreatedAt.IsZero())
 
 	// Update
-	v2, err := vm.Update("world/r.0.0.mca", "hash-2", 250)
+	v2, err := vm.Update("world/r.0.0.mca", "patch-2", "hash-2", 250)
 	require.NoError(t, err)
 	assert.Equal(t, uint64(2), v2.Seq)
 	assert.Equal(t, OperationUpdate, v2.Operation)
@@ -85,7 +85,7 @@ func TestVersionManagerCreateUpdateDelete(t *testing.T) {
 func TestVersionManagerNotFoundErrors(t *testing.T) {
 	vm := newTestVersionManager(t)
 
-	_, err := vm.Update("missing", "hash", 10)
+	_, err := vm.Update("missing", "patch", "hash", 10)
 	assert.ErrorIs(t, err, ErrNotFound)
 
 	_, err = vm.Delete("missing")
@@ -102,7 +102,7 @@ func TestVersionManagerSince(t *testing.T) {
 
 	v1, err := vm.Create("a", "h1", 10)
 	require.NoError(t, err)
-	v2, err := vm.Update("a", "h2", 20)
+	v2, err := vm.Update("a", "p2", "h2", 20)
 	require.NoError(t, err)
 	v3, err := vm.Delete("a")
 	require.NoError(t, err)
@@ -142,11 +142,11 @@ func TestVersionManagerSinceCollapsesOverwriteAndUpdates(t *testing.T) {
 	// Overwrite "a", update "a" twice, then update "b" last so "b" (created earlier) ends up with the highest Seq.
 	_, err = vm.Create("a", "h2", 20)
 	require.NoError(t, err)
-	_, err = vm.Update("a", "h3", 30)
+	_, err = vm.Update("a", "p3", "h3", 30)
 	require.NoError(t, err)
-	va4, err := vm.Update("a", "h4", 40)
+	va4, err := vm.Update("a", "p4", "h4", 40)
 	require.NoError(t, err)
-	vb2, err := vm.Update("b", "hb2", 15)
+	vb2, err := vm.Update("b", "pb2", "hb2", 15)
 	require.NoError(t, err)
 
 	// Client synced up to v1 should see collapsed Creates ordered ascending by final Seq: a (va4), then b (vb2).
@@ -188,7 +188,7 @@ func TestVersionManagerLatestVersions(t *testing.T) {
 	_, err = vm.Create("c", "hash-c1", 30)
 	require.NoError(t, err)
 
-	a2, err := vm.Update("a", "hash-a2", 15)
+	a2, err := vm.Update("a", "patch-a2", "hash-a2", 15)
 	require.NoError(t, err)
 	cDel, err := vm.Delete("c")
 	require.NoError(t, err)
@@ -225,7 +225,7 @@ func TestVersionManagerImport(t *testing.T) {
 	require.NoError(t, err)
 	_, err = server.Create("b", "hb1", 20)
 	require.NoError(t, err)
-	va2, err := server.Update("a", "ha2", 15)
+	va2, err := server.Update("a", "pa2", "ha2", 15)
 	require.NoError(t, err)
 
 	// Initial bootstrap import into client
@@ -241,7 +241,7 @@ func TestVersionManagerImport(t *testing.T) {
 	// Server overwrites a, updates b, and creates+deletes c
 	_, err = server.Create("a", "ha3", 30)
 	require.NoError(t, err)
-	vb2, err := server.Update("b", "hb2", 25)
+	vb2, err := server.Update("b", "pb2", "hb2", 25)
 	require.NoError(t, err)
 	_, err = server.Create("c", "hc1", 5)
 	require.NoError(t, err)
