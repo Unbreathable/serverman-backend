@@ -2,141 +2,140 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/url"
-	"os"
-	"path/filepath"
 	"sync"
 
-	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/connector"
+	"github.com/Unbreathable/serverman-backend/helper/orchestrate"
 	"github.com/Unbreathable/serverman-backend/helper/state"
-	"github.com/gofrs/flock"
 )
 
-var errSyncLocked = errors.New("server directory is already locked by another instance")
-
+// States the state machine can have
 type ServerState string
 
-// State machine flow
-//
-// Start: checking connects to the server + fetches the latest version history
-//
-// checking (do connection etc.) -> if there: sync (download files + sync everything)
-//                               -> if error: error
-//
-// sync -> starting (start the server, when sync done)
-//      -> if error: error
-//
-// starting -> on (server is on)
-//          -> if error: error
-
 const (
-	StateChecking    ServerState = "checking"
-	StateSync        ServerState = "sync"
-	StateDownloading ServerState = "downloading"
-	StateStarting    ServerState = "starting"
-	StateOn          ServerState = "on"
+	StateChecking  ServerState = "checking"
+	StateAvailable ServerState = "available"
+	StateError     ServerState = "error"
 
-	StateError ServerState = "error"
+	// During actual server creation
+	StateSync         ServerState = "sync"
+	StateStarting     ServerState = "starting"
+	StateStarted      ServerState = "started"
+	StateReconnecting ServerState = "reconnecting"
+
+	// During bridging
+	StateBridging     ServerState = "bridging"
+	StateBridged      ServerState = "bridged"
+	StateBridgeBroken ServerState = "bridge_broken"
 )
 
-type input struct{}
+// Actions that go into the state machine
+type Action string
+
+const (
+	ActionJoin  Action = "join"
+	ActionHost  Action = "host"
+	ActionStop  Action = "stop"
+	ActionRetry Action = "retry"
+)
+
+type input struct {
+	Action Action
+}
+
+// StateEvent is pushed as JSON lines over the control socket whenever the state changes.
+type StateEvent struct {
+	State ServerState `json:"state"`
+	Error string      `json:"error,omitempty"`
+}
+
+// isAutoState reports whether s should immediately run its handler when transitioned into.
+// Resting states (like StateStarted, StateError, or an idle state) wait for user commands or events.
+func isAutoState(s ServerState) bool {
+	switch s {
+	case StateChecking, StateSync, StateStarting, StateReconnecting, StateBridging:
+		return true
+	default:
+		return false
+	}
+}
+
+// stepUntilResting sends in to m and keeps advancing through auto states until
+// m lands on a resting state, returns an error, or ctx is canceled.
+func stepUntilResting(ctx context.Context, m *state.Machine[ServerState, input, *data], in input) (ServerState, error) {
+	next, err := m.Send(ctx, in)
+	if err != nil {
+		return next, err
+	}
+	for isAutoState(next) {
+		next, err = m.Send(ctx, input{})
+		if err != nil {
+			return next, err
+		}
+	}
+	return next, nil
+}
 
 type data struct {
 	ctx       context.Context
 	serverId  string
 	serverDir string
 	url       *url.URL
-	vm        *blockbucket.VersionManager
-	storage   blockbucket.Storage
-	lock      *flock.Flock
 	cancel    context.CancelFunc
 
 	cleanupOnce sync.Once
 
-	versions   []blockbucket.Version
-	syncers    []Syncer
-	syncCtx    context.Context
-	syncCancel context.CancelFunc
-	syncErr    chan error
+	token       string
+	orchestrate *orchestrate.Orchestrate
 
 	server     *connector.FileStreamConnector
 	serverDone chan struct{}
+	machine    *state.Machine[ServerState, input, *data]
 }
 
 func (d *data) cleanup() {
 	d.cleanupOnce.Do(func() {
-		if d.syncCancel != nil {
-			d.syncCancel()
-			d.syncCancel = nil
+		if d.orchestrate != nil {
+			d.orchestrate.Close()
+			d.orchestrate = nil
 		}
 		if d.server != nil {
 			_ = d.server.Close()
 			d.server = nil
 		}
-		if d.vm != nil {
-			_ = d.vm.Close()
-			d.vm = nil
-		}
-		if d.storage != nil {
-			_ = d.storage.Close()
-			d.storage = nil
-		}
-		if d.lock != nil {
-			_ = d.lock.Unlock()
-			d.lock = nil
-		}
 	})
 }
 
-func CreateMachine(ctx context.Context, url *url.URL, serverId, serverDir string) (*state.Machine[ServerState, input, *data], error) {
-	if err := os.MkdirAll(serverDir, 0o755); err != nil {
-		return nil, fmt.Errorf("create server dir: %w", err)
-	}
-
-	fileLock := flock.New(filepath.Join(serverDir, "sync.lock"))
-	locked, err := fileLock.TryLock()
-	if err != nil {
-		return nil, fmt.Errorf("acquire sync.lock: %w", err)
-	}
-	if !locked {
-		return nil, errSyncLocked
-	}
-
-	vm, err := blockbucket.NewVersionManager(filepath.Join(serverDir, "versions.db"))
-	if err != nil {
-		_ = fileLock.Unlock()
-		return nil, fmt.Errorf("version manager: %w", err)
-	}
-	storage, err := blockbucket.NewBadgerStorage(filepath.Join(serverDir, "storage"))
-	if err != nil {
-		_ = vm.Close()
-		_ = fileLock.Unlock()
-		return nil, fmt.Errorf("badger storage: %w", err)
-	}
-
+func CreateMachine(ctx context.Context, url *url.URL, serverId, serverDir string, onChange func(StateEvent)) (*state.Machine[ServerState, input, *data], error) {
 	machineCtx, cancel := context.WithCancel(ctx)
 	d := &data{
 		ctx:       machineCtx,
 		serverId:  serverId,
 		serverDir: serverDir,
 		url:       url,
-		vm:        vm,
-		storage:   storage,
-		lock:      fileLock,
 		cancel:    cancel,
 	}
 	context.AfterFunc(machineCtx, d.cleanup)
 
 	// Actually create the state machine with all of the state and their functions
-	return state.NewBuilder[ServerState, input](StateChecking, d).
+	builder := state.NewBuilder[ServerState, input](StateChecking, d).
 		State(StateChecking, stateChecking).
 		State(StateError, stateError).
 		State(StateSync, stateSync).
-		State(StateStarting, stateStarting).
-		Build(machineCtx), nil
+		State(StateStarting, stateStarting)
+	if onChange != nil {
+		builder.OnChange(func(next ServerState, err error) {
+			ev := StateEvent{State: next}
+			if err != nil {
+				ev.Error = err.Error()
+			}
+			onChange(ev)
+		})
+	}
+	m := builder.Build(machineCtx)
+	d.machine = m
+	return m, nil
 }
 
 // This is the error state. It shuts down the state machine as well as cleaning up any left-over stuff.

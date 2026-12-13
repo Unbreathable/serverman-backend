@@ -24,6 +24,7 @@ type Builder[S comparable, I any, D any] struct {
 	initial  S
 	data     D
 	handlers map[S]Handler[S, I, D]
+	onChange func(next S, err error)
 }
 
 // NewBuilder creates a definition with the given initial state and shared data.
@@ -45,6 +46,12 @@ func (b *Builder[S, I, D]) State(value S, handler Handler[S, I, D]) *Builder[S, 
 	return b
 }
 
+// OnChange registers a callback invoked whenever the machine transitions to a new state or returns an error.
+func (b *Builder[S, I, D]) OnChange(fn func(next S, err error)) *Builder[S, I, D] {
+	b.onChange = fn
+	return b
+}
+
 // Build starts a worker tied to ctx. It panics if the initial state is
 // unregistered or ctx is already done.
 func (b *Builder[S, I, D]) Build(ctx context.Context) *Machine[S, I, D] {
@@ -57,7 +64,7 @@ func (b *Builder[S, I, D]) Build(ctx context.Context) *Machine[S, I, D] {
 
 	m := &Machine[S, I, D]{
 		ctx: ctx, data: b.data, handlers: maps.Clone(b.handlers), current: b.initial,
-		done: make(chan struct{}),
+		onChange: b.onChange, done: make(chan struct{}),
 	}
 	m.wake = sync.NewCond(&m.mu)
 	stop := context.AfterFunc(ctx, m.shutdown)
@@ -81,6 +88,7 @@ type Machine[S comparable, I any, D any] struct {
 	ctx      context.Context
 	data     D
 	handlers map[S]Handler[S, I, D]
+	onChange func(next S, err error)
 	done     chan struct{}
 
 	mu      sync.Mutex
@@ -208,6 +216,7 @@ func (m *Machine[S, I, D]) run(stop func() bool) {
 		contextErr := ctx.Err()
 		cancel()
 		m.cancel = nil
+		prev := current
 		if contextErr != nil {
 			if err == nil {
 				err = contextErr
@@ -219,7 +228,14 @@ func (m *Machine[S, I, D]) run(stop func() bool) {
 		} else {
 			err = errors.Join(err, fmt.Errorf("handler for state %v returned unregistered state %v", current, next))
 		}
-		req.reply <- result[S]{state: m.current, err: err}
+		finalState := m.current
+		notify := m.onChange != nil && (finalState != prev || err != nil)
+		req.reply <- result[S]{state: finalState, err: err}
+		if notify {
+			m.mu.Unlock()
+			m.onChange(finalState, err)
+			m.mu.Lock()
+		}
 	}
 	m.mu.Unlock()
 	m.shutdown()

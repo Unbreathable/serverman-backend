@@ -1,4 +1,4 @@
-package main
+package orchestrate
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Unbreathable/serverman-backend/blockbucket"
+	"github.com/Unbreathable/serverman-backend/helper/util"
 	"github.com/zeebo/xxh3"
 	"resty.dev/v3"
 )
@@ -50,7 +51,7 @@ type Uploader struct {
 	store   blockbucket.Storage
 	vm      *blockbucket.VersionManager
 	client  *resty.Client
-	pool    *BatchPool[uploadItem]
+	pool    *util.BatchPool[uploadItem]
 
 	objectLocks [256]sync.Mutex
 }
@@ -69,7 +70,7 @@ func NewUploader(baseURL *url.URL, token string, store blockbucket.Storage, vm *
 		vm:      vm,
 		client:  resty.New(),
 	}
-	u.pool = NewBatchPool(BatchPoolConfig[uploadItem]{
+	u.pool = util.NewBatchPool(util.BatchPoolConfig[uploadItem]{
 		Workers:     uploadWorkers,
 		MaxBatch:    blockbucket.MaxBatchKeys,
 		BatchWindow: batchWindow,

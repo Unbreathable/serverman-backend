@@ -1,4 +1,4 @@
-package main
+package orchestrate
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Unbreathable/serverman-backend/blockbucket"
+	"github.com/Unbreathable/serverman-backend/helper/util"
 	"resty.dev/v3"
 )
 
@@ -37,7 +38,7 @@ type Downloader struct {
 	token   string
 	store   blockbucket.Storage
 	client  *resty.Client
-	pool    *BatchPool[DownloadRequest]
+	pool    *util.BatchPool[DownloadRequest]
 
 	mu       sync.Mutex
 	inFlight map[string]*inflightDownload
@@ -53,7 +54,7 @@ func NewDownloader(baseURL *url.URL, token string, store blockbucket.Storage) *D
 		client:   resty.New(),
 		inFlight: make(map[string]*inflightDownload),
 	}
-	d.pool = NewBatchPool(BatchPoolConfig[DownloadRequest]{
+	d.pool = util.NewBatchPool(util.BatchPoolConfig[DownloadRequest]{
 		Workers:     downloadWorkers,
 		MaxBatch:    blockbucket.MaxBatchKeys,
 		BatchWindow: downloadBatchWindow,

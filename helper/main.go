@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
+	"net"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/Liphium/lutil"
@@ -45,19 +50,85 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	machine, err := CreateMachine(ctx, parsedURL, *id, serverDir)
+	var (
+		connMu     sync.Mutex
+		controlEnc *json.Encoder
+	)
+	sendEvent := func(ev StateEvent) {
+		connMu.Lock()
+		defer connMu.Unlock()
+		if controlEnc != nil {
+			_ = controlEnc.Encode(ev)
+		}
+	}
+
+	machine, err := CreateMachine(ctx, parsedURL, *id, serverDir, sendEvent)
 	if err != nil {
 		lutil.Fatal(log, "create machine", "err", err)
 	}
 	defer machine.Close(context.Background())
 
-	for {
-		next, err := machine.Send(ctx, input{})
-		if errors.Is(err, state.ErrClosed) || ctx.Err() != nil {
-			break
-		}
-		if err != nil {
+	// Advance through initial auto states until the machine reaches a resting state.
+	go func() {
+		next, err := stepUntilResting(ctx, machine, input{})
+		if err != nil && !errors.Is(err, state.ErrClosed) && ctx.Err() == nil {
 			log.Error("state failed", "state", next, "err", err)
 		}
+	}()
+
+	// Open control Unix socket and accept connections until ctx is canceled.
+	sockPath := filepath.Join(serverDir, "control.sock")
+	_ = os.Remove(sockPath)
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		lutil.Fatal(log, "listen control socket", "path", sockPath, "err", err)
+	}
+	defer os.Remove(sockPath)
+	stopClose := context.AfterFunc(ctx, func() { _ = ln.Close() })
+	defer stopClose()
+
+	log.Info("control socket listening", "path", sockPath)
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				break
+			}
+			log.Error("accept control conn", "err", err)
+			continue
+		}
+		connMu.Lock()
+		if controlEnc != nil {
+			connMu.Unlock()
+			log.Error("only one connection allowed")
+			conn.Close()
+			continue
+		}
+		controlEnc = json.NewEncoder(conn)
+		_ = controlEnc.Encode(StateEvent{State: machine.Current()})
+		connMu.Unlock()
+
+		go func(c net.Conn) {
+			defer func() {
+				connMu.Lock()
+				controlEnc = nil
+				connMu.Unlock()
+				c.Close()
+			}()
+
+			scanner := bufio.NewScanner(c)
+			for scanner.Scan() {
+				action := Action(strings.TrimSpace(scanner.Text()))
+				if action == "" {
+					continue
+				}
+				go func(a Action) {
+					next, err := stepUntilResting(ctx, machine, input{Action: a})
+					if err != nil && !errors.Is(err, state.ErrClosed) && ctx.Err() == nil {
+						log.Error("action failed", "action", a, "state", next, "err", err)
+					}
+				}(action)
+			}
+		}(conn)
 	}
 }

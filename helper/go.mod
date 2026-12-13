@@ -11,7 +11,6 @@ require (
 	github.com/gofrs/flock v0.13.2
 	github.com/stretchr/testify v1.12.1
 	github.com/zeebo/xxh3 v1.2.0
-	golang.org/x/sync v0.20.0
 	resty.dev/v3 v3.0.0-rc.4
 )
 
