@@ -34,7 +34,7 @@ func Start() {
 		return func(c echo.Context) error {
 			start := time.Now()
 			err := next(c)
-			log.Info("http", "method", c.Request().Method, "path", c.Request().URL.Path, "status", c.Response().Status, "dur", time.Since(start))
+			log.Info("http", "method", c.Request().Method, "path", c.Request().URL.Path, "status", c.Response().Status, "bytes", c.Response().Size, "dur", time.Since(start))
 			return err
 		}
 	})

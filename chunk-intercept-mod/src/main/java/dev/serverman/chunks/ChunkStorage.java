@@ -104,13 +104,13 @@ public final class ChunkStorage {
     public CompoundTag read(RegionStorageInfo info, ChunkPos pos) throws IOException {
         byte[] data = fetch(info, pos, false);
         if (data == null) return null;
-        return NbtIo.read(new DataInputStream(new ByteArrayInputStream(data)));
+        return NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.unlimitedHeap());
     }
 
     public void scan(RegionStorageInfo info, ChunkPos pos, StreamTagVisitor visitor) throws IOException {
         byte[] data = fetch(info, pos, true);
         if (data != null) {
-            NbtIo.parse(new DataInputStream(new ByteArrayInputStream(data)), visitor, NbtAccounter.unlimitedHeap());
+            NbtIo.parseCompressed(new ByteArrayInputStream(data), visitor, NbtAccounter.unlimitedHeap());
         }
     }
 
@@ -121,7 +121,7 @@ public final class ChunkStorage {
 
     private static byte[] encode(CompoundTag tag) throws IOException {
         var buffer = new ByteArrayOutputStream();
-        NbtIo.write(tag, new DataOutputStream(buffer));
+        NbtIo.writeCompressed(tag, buffer);
         return buffer.toByteArray();
     }
 

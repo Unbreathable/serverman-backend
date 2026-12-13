@@ -30,6 +30,7 @@ func batchGet(c echo.Context) error {
 		return localization.ErrInvalidRequest
 	}
 
+	log.Info("batch_get", "keys", len(req.Keys))
 	c.Response().Header().Set(echo.HeaderContentType, "application/octet-stream")
 	c.Response().WriteHeader(http.StatusOK)
 

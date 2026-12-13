@@ -148,10 +148,8 @@ public class ChunkStorageTest implements ModInitializer {
         for (int i = 0; i < 512; i++) {
             check(key(in).equals("virtual:chunk:overworld:" + i + ":0"));
             var bytes = in.readNBytes(in.readInt());
-            var input = new DataInputStream(new ByteArrayInputStream(bytes));
-            var tag = net.minecraft.nbt.NbtIo.read(input);
+            var tag = net.minecraft.nbt.NbtIo.readCompressed(new ByteArrayInputStream(bytes), net.minecraft.nbt.NbtAccounter.unlimitedHeap());
             check(tag.getStringOr("sample", "").equals("hello"));
-            check(input.available() == 0);
         }
         received.complete(null);
         acknowledge.join();
@@ -191,7 +189,7 @@ public class ChunkStorageTest implements ModInitializer {
             check(key(in).equals("virtual:chunk:the_nether:-3:12"));
             if (op == 2) {
                 stored = in.readNBytes(in.readInt());
-                check(stored[0] == 10);
+                check(stored.length >= 2 && stored[0] == 0x1f && stored[1] == (byte) 0x8b);
             }
             if (op == 3) stored = null;
             out.writeInt(id);
