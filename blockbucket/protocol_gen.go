@@ -396,64 +396,48 @@ func (z ReconnectedEvent) Msgsize() (s int) {
 }
 
 // DecodeMsg implements msgp.Decodable
-func (z *TokenGeneratedEvent) DecodeMsg(dc *msgp.Reader) (err error) {
+func (z *ServerReadyEvent) DecodeMsg(dc *msgp.Reader) (err error) {
 	var zb0001 uint32
 	zb0001, err = dc.ReadArrayHeader()
 	if err != nil {
 		err = msgp.WrapError(err)
 		return
 	}
-	if zb0001 != 1 {
-		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
-		return
-	}
-	z.Token, err = dc.ReadString()
-	if err != nil {
-		err = msgp.WrapError(err, "Token")
+	if zb0001 != 0 {
+		err = msgp.ArrayError{Wanted: 0, Got: zb0001}
 		return
 	}
 	return
 }
 
 // EncodeMsg implements msgp.Encodable
-func (z TokenGeneratedEvent) EncodeMsg(en *msgp.Writer) (err error) {
-	// array header, size 1
-	err = en.Append(0x91)
+func (z ServerReadyEvent) EncodeMsg(en *msgp.Writer) (err error) {
+	// array header, size 0
+	err = en.Append(0x90)
 	if err != nil {
-		return
-	}
-	err = en.WriteString(z.Token)
-	if err != nil {
-		err = msgp.WrapError(err, "Token")
 		return
 	}
 	return
 }
 
 // MarshalMsg implements msgp.Marshaler
-func (z TokenGeneratedEvent) MarshalMsg(b []byte) (o []byte, err error) {
+func (z ServerReadyEvent) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 1
-	o = append(o, 0x91)
-	o = msgp.AppendString(o, z.Token)
+	// array header, size 0
+	o = append(o, 0x90)
 	return
 }
 
 // UnmarshalMsg implements msgp.Unmarshaler
-func (z *TokenGeneratedEvent) UnmarshalMsg(bts []byte) (o []byte, err error) {
+func (z *ServerReadyEvent) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	var zb0001 uint32
 	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err)
 		return
 	}
-	if zb0001 != 1 {
-		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
-		return
-	}
-	z.Token, bts, err = msgp.ReadStringBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "Token")
+	if zb0001 != 0 {
+		err = msgp.ArrayError{Wanted: 0, Got: zb0001}
 		return
 	}
 	o = bts
@@ -461,8 +445,8 @@ func (z *TokenGeneratedEvent) UnmarshalMsg(bts []byte) (o []byte, err error) {
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
-func (z TokenGeneratedEvent) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Token)
+func (z ServerReadyEvent) Msgsize() (s int) {
+	s = 1
 	return
 }
 
@@ -659,13 +643,18 @@ func (z *WelcomeEvent) DecodeMsg(dc *msgp.Reader) (err error) {
 		err = msgp.WrapError(err)
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
 		return
 	}
 	z.Hosted, err = dc.ReadBool()
 	if err != nil {
 		err = msgp.WrapError(err, "Hosted")
+		return
+	}
+	z.Waiting, err = dc.ReadBool()
+	if err != nil {
+		err = msgp.WrapError(err, "Waiting")
 		return
 	}
 	z.Token, err = dc.ReadString()
@@ -678,14 +667,19 @@ func (z *WelcomeEvent) DecodeMsg(dc *msgp.Reader) (err error) {
 
 // EncodeMsg implements msgp.Encodable
 func (z WelcomeEvent) EncodeMsg(en *msgp.Writer) (err error) {
-	// array header, size 2
-	err = en.Append(0x92)
+	// array header, size 3
+	err = en.Append(0x93)
 	if err != nil {
 		return
 	}
 	err = en.WriteBool(z.Hosted)
 	if err != nil {
 		err = msgp.WrapError(err, "Hosted")
+		return
+	}
+	err = en.WriteBool(z.Waiting)
+	if err != nil {
+		err = msgp.WrapError(err, "Waiting")
 		return
 	}
 	err = en.WriteString(z.Token)
@@ -699,9 +693,10 @@ func (z WelcomeEvent) EncodeMsg(en *msgp.Writer) (err error) {
 // MarshalMsg implements msgp.Marshaler
 func (z WelcomeEvent) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 3
+	o = append(o, 0x93)
 	o = msgp.AppendBool(o, z.Hosted)
+	o = msgp.AppendBool(o, z.Waiting)
 	o = msgp.AppendString(o, z.Token)
 	return
 }
@@ -714,13 +709,18 @@ func (z *WelcomeEvent) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err)
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
 		return
 	}
 	z.Hosted, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Hosted")
+		return
+	}
+	z.Waiting, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Waiting")
 		return
 	}
 	z.Token, bts, err = msgp.ReadStringBytes(bts)
@@ -734,6 +734,6 @@ func (z *WelcomeEvent) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z WelcomeEvent) Msgsize() (s int) {
-	s = 1 + msgp.BoolSize + msgp.StringPrefixSize + len(z.Token)
+	s = 1 + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.Token)
 	return
 }

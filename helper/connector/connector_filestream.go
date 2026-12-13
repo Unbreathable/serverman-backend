@@ -35,6 +35,10 @@ func (c *FileStreamConnector) SendStopHosting(options ...func(*client.RequestOpt
 	return c.client.SendOkNoRequest("stop_hosting", options...)
 }
 
+func (c *FileStreamConnector) SendServerReady(options ...func(*client.RequestOptions)) error {
+	return c.client.SendOkNoRequest("server_ready", options...)
+}
+
 func (c *FileStreamConnector) OnDisconnected(handler func(c *client.Ctx, data blockbucket.DisconnectedEvent)) {
 	c.client.Receive("disconnected", handler)
 }
@@ -47,8 +51,8 @@ func (c *FileStreamConnector) OnExpired(handler func(c *client.Ctx, data blockbu
 	c.client.Receive("expired", handler)
 }
 
-func (c *FileStreamConnector) OnTokenGenerated(handler func(c *client.Ctx, data blockbucket.TokenGeneratedEvent)) {
-	c.client.Receive("token_generated", handler)
+func (c *FileStreamConnector) OnServerReady(handler func(c *client.Ctx, data blockbucket.ServerReadyEvent)) {
+	c.client.Receive("server_ready", handler)
 }
 
 func (c *FileStreamConnector) OnWelcome(handler func(c *client.Ctx, data blockbucket.WelcomeEvent)) {

@@ -21,15 +21,14 @@ type ReconnectedEvent struct{}
 //msgp:tuple ExpiredEvent
 type ExpiredEvent struct{}
 
-//msgp:tuple TokenGeneratedEvent
-type TokenGeneratedEvent struct {
-	Token string `msg:"token"`
-}
+//msgp:tuple ServerReadyEvent
+type ServerReadyEvent struct{}
 
 //msgp:tuple WelcomeEvent
 type WelcomeEvent struct {
-	Hosted bool   `msg:"hosted"`
-	Token  string `msg:"token"`
+	Hosted  bool   `msg:"hosted"`
+	Waiting bool   `msg:"waiting"`
+	Token   string `msg:"token"`
 }
 
 //msgp:tuple BatchGetRequest

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"sync"
 
@@ -10,19 +11,26 @@ import (
 	"github.com/Unbreathable/serverman-backend/helper/state"
 )
 
+var (
+	ErrUserInterrupt = errors.New("user interrupt")
+)
+
 // States the state machine can have
 type ServerState string
 
 const (
 	StateChecking  ServerState = "checking"
+	StateWaiting   ServerState = "waiting"
 	StateAvailable ServerState = "available"
+	StateHosted    ServerState = "hosted"
 	StateError     ServerState = "error"
 
 	// During actual server creation
-	StateSync         ServerState = "sync"
-	StateStarting     ServerState = "starting"
-	StateStarted      ServerState = "started"
-	StateReconnecting ServerState = "reconnecting"
+	StateSync           ServerState = "sync"
+	StateStarting       ServerState = "starting"
+	StateEula           ServerState = "eula"
+	StateStarted        ServerState = "started"
+	StateConnectionLost ServerState = "connection_lost"
 
 	// During bridging
 	StateBridging     ServerState = "bridging"
@@ -30,14 +38,33 @@ const (
 	StateBridgeBroken ServerState = "bridge_broken"
 )
 
+func (s ServerState) IsServerState() bool {
+	switch s {
+	case StateSync, StateStarting, StateEula, StateStarted, StateConnectionLost:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s ServerState) IsBridgeState() bool {
+	switch s {
+	case StateBridging, StateBridged, StateBridgeBroken:
+		return true
+	default:
+		return false
+	}
+}
+
 // Actions that go into the state machine
 type Action string
 
 const (
-	ActionJoin  Action = "join"
-	ActionHost  Action = "host"
-	ActionStop  Action = "stop"
-	ActionRetry Action = "retry"
+	ActionJoin   Action = "join"
+	ActionAccept Action = "accept"
+	ActionHost   Action = "host"
+	ActionStop   Action = "stop"
+	ActionRetry  Action = "retry"
 )
 
 type input struct {
@@ -54,7 +81,7 @@ type StateEvent struct {
 // Resting states (like StateStarted, StateError, or an idle state) wait for user commands or events.
 func isAutoState(s ServerState) bool {
 	switch s {
-	case StateChecking, StateSync, StateStarting, StateReconnecting, StateBridging:
+	case StateChecking, StateSync, StateStarting, StateBridging:
 		return true
 	default:
 		return false
@@ -94,12 +121,17 @@ type data struct {
 	machine    *state.Machine[ServerState, input, *data]
 }
 
+// cleanupSession tears down any active hosting/bridging session while keeping the server WS open.
+func (d *data) cleanupSession() {
+	if d.orchestrate != nil {
+		d.orchestrate.Close()
+		d.orchestrate = nil
+	}
+}
+
 func (d *data) cleanup() {
 	d.cleanupOnce.Do(func() {
-		if d.orchestrate != nil {
-			d.orchestrate.Close()
-			d.orchestrate = nil
-		}
+		d.cleanupSession()
 		if d.server != nil {
 			_ = d.server.Close()
 			d.server = nil

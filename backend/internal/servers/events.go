@@ -10,7 +10,7 @@ var (
 
 	CreateDisconnectedEvent = ServerEvents.Register[blockbucket.DisconnectedEvent]("disconnected")
 	CreateReconnectedEvent  = ServerEvents.Register[blockbucket.ReconnectedEvent]("reconnected")
-	CreateExpiredEvent        = ServerEvents.Register[blockbucket.ExpiredEvent]("expired")
-	CreateTokenGeneratedEvent = ServerEvents.Register[blockbucket.TokenGeneratedEvent]("token_generated")
-	CreateWelcomeEvent        = ServerEvents.Register[blockbucket.WelcomeEvent]("welcome")
+	CreateExpiredEvent      = ServerEvents.Register[blockbucket.ExpiredEvent]("expired")
+	CreateServerReadyEvent  = ServerEvents.Register[blockbucket.ServerReadyEvent]("server_ready")
+	CreateWelcomeEvent      = ServerEvents.Register[blockbucket.WelcomeEvent]("welcome")
 )

@@ -22,15 +22,16 @@ import (
 var log = lutil.NewLogger("helper")
 
 func main() {
-	rawURL := flag.String("url", "", "server URL")
+	rawURL := flag.String("url", "", "server URL (required)")
+	mcVersion := flag.String("version", "", "minecraft version (required)")
 	id := flag.String("id", "", "ID of the server to pull")
 	// Until account system is implemented, we just hardcode it here
 	accountId := "test"
 	flag.Parse()
 
-	if *rawURL == "" || *id == "" {
+	if *rawURL == "" || *id == "" || *mcVersion == "" {
 		flag.Usage()
-		lutil.Fatal(log, "-url and -id are required")
+		lutil.Fatal(log, "-url, -version and -id are required")
 	}
 
 	parsedURL, err := url.Parse(*rawURL)
@@ -52,7 +53,7 @@ func main() {
 
 	var (
 		connMu     sync.Mutex
-		controlEnc *json.Encoder
+		controlEnc *json.Encoder // This encoder writes straight into the socket stream (shortcut)
 	)
 	sendEvent := func(ev StateEvent) {
 		connMu.Lock()

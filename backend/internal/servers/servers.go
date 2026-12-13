@@ -28,6 +28,7 @@ type Server struct {
 
 	lockMu      sync.RWMutex
 	lockToken   string
+	ready       bool
 	expiryTimer *time.Timer
 	objectLocks [256]sync.Mutex
 }
@@ -65,16 +66,33 @@ func (s *Server) Lock(token string) bool {
 		_ = s.Events.Broadcast(CreateReconnectedEvent(blockbucket.ReconnectedEvent{}))
 		s.expiryTimer.Stop()
 		s.expiryTimer = nil
+	} else {
+		s.ready = false
 	}
 	return true
 }
 
-// OnConnect registers the provided token and adapter, if it is already taken, we generate a new token for the user.
-func (s *Server) OnConnect(token string, adapter neoroute.Adapter) (string, bool) {
+// MarkReady marks the server as ready if token matches the current host, and broadcasts ServerReadyEvent.
+func (s *Server) MarkReady(token string) bool {
+	s.lockMu.Lock()
+	if s.lockToken == "" || subtle.ConstantTimeCompare([]byte(s.lockToken), []byte(token)) != 1 {
+		s.lockMu.Unlock()
+		return false
+	}
+	s.ready = true
+	s.lockMu.Unlock()
+
+	_ = s.Events.Broadcast(CreateServerReadyEvent(blockbucket.ServerReadyEvent{}))
+	return true
+}
+
+// OnConnect registers the provided token and adapter, generating a new token if empty or already taken.
+// Returns the assigned token, whether the server is hosted & ready, and whether a host is still starting up.
+func (s *Server) OnConnect(token string, adapter neoroute.Adapter) (string, bool, bool) {
 	s.lockMu.Lock()
 	defer s.lockMu.Unlock()
 
-	// Generate a new token for the user if there isn't one
+	// Generate a new token for the user if there isn't one or it's already taken
 	if token == "" || slices.Contains(s.Events.GetAdapters(), token) {
 		token = util.RandomToken(tokenLength)
 		for slices.Contains(s.Events.GetAdapters(), token) || s.lockToken == token {
@@ -82,7 +100,9 @@ func (s *Server) OnConnect(token string, adapter neoroute.Adapter) (string, bool
 		}
 	}
 	s.Events.Register(token, adapter)
-	return token, s.lockToken != ""
+	hosted := s.lockToken != "" && s.ready
+	waiting := s.lockToken != "" && !s.ready
+	return token, hosted, waiting
 }
 
 // Unlock unlocks the server if the token matches. If the token does not match, it does nothing.
@@ -95,6 +115,7 @@ func (s *Server) Unlock(token string) {
 	}
 
 	s.lockToken = ""
+	s.ready = false
 	if s.expiryTimer != nil {
 		s.expiryTimer.Stop()
 		s.expiryTimer = nil
@@ -128,6 +149,7 @@ func (s *Server) OnDisconnect(token string) {
 			return
 		}
 		s.lockToken = ""
+		s.ready = false
 		s.expiryTimer = nil
 		s.lockMu.Unlock()
 
