@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "serverman_chunks",
+  "version": "${version}",
+  "name": "Serverman Chunk Storage",
+  "environment": "server",
+  "mixins": ["serverman-chunks.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "java": ">=25"
+  }
+}

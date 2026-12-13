@@ -10,69 +10,103 @@ import (
 	"github.com/Unbreathable/serverman-backend/helper/connector"
 )
 
-// stateChecking connects to the filestream WebSocket server.
-func stateChecking(ctx context.Context, d *data, _ ServerState, _ input) (ServerState, error) {
+// connectFilestream connects to the filestream WebSocket, wires all server event handlers,
+// waits for the initial WelcomeEvent, and starts a disconnect watcher.
+func connectFilestream(ctx context.Context, d *data, token string) (*connector.FileStreamConnector, chan struct{}, blockbucket.WelcomeEvent, error) {
 	srv := connector.NewFileStreamConnector(client.Config{
 		ErrorHandler: func(err error) {
 			log.Error("sending went wrong", "err", err)
 		},
 	})
 
-	// Build the connection URL to the Neoroute server
 	u := d.url.JoinPath("servers", "filestream")
 	q := u.Query()
 	q.Set("id", d.serverId)
+	if token != "" {
+		q.Set("token", token)
+	}
 	u.RawQuery = q.Encode()
 
-	// Listen for all of the events (and do the proper state transitions on them)
-	srv.OnExpired(func(c *client.Ctx, data blockbucket.ExpiredEvent) {
+	// Listen for all server events before connecting to avoid races.
+	srv.OnExpired(func(c *client.Ctx, _ blockbucket.ExpiredEvent) {
 		current := d.machine.Current()
 		if current.IsBridgeState() || current.IsServerState() || current == StateHosted || current == StateWaiting {
 			go d.machine.SetAndCancel(d.ctx, StateAvailable, input{})
 		}
 	})
-	srv.OnDisconnected(func(c *client.Ctx, data blockbucket.DisconnectedEvent) {
+	srv.OnDisconnected(func(c *client.Ctx, _ blockbucket.DisconnectedEvent) {
 		if d.machine.Current().IsBridgeState() {
 			go d.machine.SetAndCancel(d.ctx, StateBridgeBroken, input{})
 		}
 	})
-	srv.OnReconnected(func(c *client.Ctx, data blockbucket.ReconnectedEvent) {
+	srv.OnReconnected(func(c *client.Ctx, _ blockbucket.ReconnectedEvent) {
 		if d.machine.Current() == StateBridgeBroken {
-			// We don't need a resuming goroutine here cause the only states after this are non-auto states
 			go d.machine.SetAndCancel(d.ctx, StateBridging, input{})
 		}
 	})
-	srv.OnServerReady(func(c *client.Ctx, data blockbucket.ServerReadyEvent) {
+	srv.OnServerReady(func(c *client.Ctx, _ blockbucket.ServerReadyEvent) {
 		if d.machine.Current() == StateWaiting {
 			go d.machine.SetAndCancel(d.ctx, StateHosted, input{})
 		}
 	})
 
-	// We need to actually wait for the welcome event
 	result := make(chan blockbucket.WelcomeEvent, 1)
-	srv.OnWelcome(func(c *client.Ctx, data blockbucket.WelcomeEvent) {
-		result <- data
+	srv.OnWelcome(func(c *client.Ctx, ev blockbucket.WelcomeEvent) {
+		select {
+		case result <- ev:
+		default:
+		}
 	})
 
-	// Try the connection to the server (after events to prevent racing)
 	done, err := srv.Connect(u)
 	if err != nil {
-		return StateError, fmt.Errorf("connect: %w", err)
+		return nil, nil, blockbucket.WelcomeEvent{}, fmt.Errorf("connect: %w", err)
 	}
-	d.server = srv
-	d.serverDone = done
 
 	select {
 	case <-ctx.Done():
-		return StateError, errors.New("welcome event didn't arrive")
+		_ = srv.Close()
+		return nil, nil, blockbucket.WelcomeEvent{}, errors.New("welcome event didn't arrive")
+	case <-done:
+		return nil, nil, blockbucket.WelcomeEvent{}, errors.New("connection closed before welcome event")
 	case ev := <-result:
-		d.token = ev.Token
-		if ev.Waiting {
-			return StateWaiting, nil
-		} else if ev.Hosted {
-			return StateHosted, nil
-		} else {
-			return StateAvailable, nil
-		}
+		go watchFilestreamDisconnect(d, srv, done)
+		return srv, done, ev, nil
 	}
+}
+
+func watchFilestreamDisconnect(d *data, srv *connector.FileStreamConnector, done chan struct{}) {
+	select {
+	case <-done:
+	case <-d.ctx.Done():
+		return
+	}
+	if d.ctx.Err() != nil || d.server != srv {
+		return
+	}
+
+	if d.machine.Current() == StateStarted {
+		_, _ = d.machine.SetAndCancel(d.ctx, StateConnectionLost, input{})
+	} else {
+		_, _ = d.machine.SetAndCancel(d.ctx, StateError, input{})
+	}
+}
+
+// stateChecking connects to the filestream WebSocket server.
+func stateChecking(ctx context.Context, d *data, _ ServerState, _ input) (ServerState, error) {
+	srv, done, ev, err := connectFilestream(ctx, d, "")
+	if err != nil {
+		return StateError, err
+	}
+	d.server = srv
+	d.serverDone = done
+	d.token = ev.Token
+
+	if ev.Waiting {
+		return StateWaiting, nil
+	}
+	if ev.Hosted {
+		return StateHosted, nil
+	}
+	return StateAvailable, nil
 }

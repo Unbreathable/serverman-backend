@@ -1,0 +1,41 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+}
+
+processResources {
+    def modVersion = project.version
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand version: modVersion
+    }
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+loom {
+    mods {
+        serverman_chunks { sourceSet sourceSets.main }
+        chunk_test { sourceSet sourceSets.test }
+    }
+    runs {
+        smoke {
+            server()
+            source sourceSets.test
+            environmentVariable 'SERVERMAN_CHUNK_SOCK', 'test.sock'
+            runDir 'build/smoke'
+        }
+    }
+}
+
+// The integration test needs Fabric's class loader to apply the mixin.
+test {
+    failOnNoDiscoveredTests = false
+    dependsOn tasks.named('runSmoke')
+}

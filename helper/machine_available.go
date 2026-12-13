@@ -6,7 +6,7 @@ import (
 
 // This state is invoked when the server is available, meaning we can only host
 func stateAvailable(_ context.Context, d *data, _ ServerState, i input) (ServerState, error) {
-	d.cleanup()
+	d.cleanupSession()
 
 	switch i.Action {
 	case ActionHost:
@@ -23,5 +23,5 @@ func stateAvailable(_ context.Context, d *data, _ ServerState, i input) (ServerS
 	}
 
 	// We just stay if the user doesn't wanna join
-	return StateHosted, nil
+	return StateAvailable, nil
 }

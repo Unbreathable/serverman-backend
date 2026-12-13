@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "id": "chunk_test",
+  "version": "1.0.0",
+  "entrypoints": {"main": ["dev.serverman.chunks.ChunkStorageTest"]}
+}

@@ -5,8 +5,9 @@ go 1.27.4
 require (
 	github.com/Liphium/lutil v1.0.1
 	github.com/Liphium/neoroute/client/sdk/v2 v2.0.0-rc.1
-	github.com/Liphium/neoroute/client/transporter/websocket/v2 v2.0.0-rc.1
+	github.com/Liphium/neoroute/client/transporter/websocket/v2 v2.0.0-rc.2
 	github.com/Unbreathable/serverman-backend/blockbucket v0.0.0-00010101000000-000000000000
+	github.com/dgraph-io/badger/v4 v4.9.6
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gofrs/flock v0.13.2
 	github.com/stretchr/testify v1.12.1
@@ -20,7 +21,6 @@ require (
 	github.com/Unbreathable/hdiff-go v0.0.1-rc.2 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
-	github.com/dgraph-io/badger/v4 v4.9.6 // indirect
 	github.com/dgraph-io/ristretto/v2 v2.2.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect

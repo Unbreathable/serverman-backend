@@ -14,7 +14,7 @@ type FileStreamConnector struct {
 func NewFileStreamConnector(config client.Config) *FileStreamConnector {
 	c := client.NewClient(config)
 	return &FileStreamConnector{
-		WebSocketTransporter: websocket.NewWebSocketTransporter(c),
+		WebSocketTransporter: websocket.NewWebSocketTransporter(c, websocket.WithReadLimit(-1)),
 		client:               c,
 	}
 }

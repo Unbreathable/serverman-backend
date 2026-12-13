@@ -3,6 +3,7 @@ package starter
 import (
 	"net"
 	"os"
+	"time"
 
 	"github.com/Liphium/lutil"
 	"github.com/Liphium/magic/v4"
@@ -29,13 +30,21 @@ func Start() {
 	e.HidePort = true
 	e.HTTPErrorHandler = localization.EchoErrorHandler
 	e.Use(middleware.CORS())
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			start := time.Now()
+			err := next(c)
+			log.Info("http", "method", c.Request().Method, "path", c.Request().URL.Path, "status", c.Response().Status, "dur", time.Since(start))
+			return err
+		}
+	})
 
 	ctx := internal.RouteContext{
 		Services: svcs,
 	}
 
 	// Create the general group for the entire API
-	rootGroup := e.Group("/")
+	rootGroup := e.Group("")
 	routes.SetupRoutes(ctx, rootGroup)
 
 	port := os.Getenv("PORT")

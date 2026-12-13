@@ -32,7 +32,7 @@ func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket
 	router.RouteOkNoRequest("stop_hosting", StopHosting)
 	router.RouteOkNoRequest("server_ready", ServerReady)
 
-	return websocket_transporter.NewTransporter(router, websocket_transporter.Config[Data]{
+	handler, transporter := websocket_transporter.NewTransporter(router, websocket_transporter.Config[Data]{
 		HandshakeFunc: func(r *http.Request) (Data, bool) {
 			// TODO: Auth (verify access to the server)
 
@@ -56,6 +56,7 @@ func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket
 		EnterNetworkFunc: func(session *neoroute.Session[Data]) {
 			a, err := session.Adapt()
 			if err != nil {
+				log.Error("session adapt failed", "err", err)
 				session.Disconnect()
 				return
 			}
@@ -78,4 +79,6 @@ func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket
 			data.Server.OnDisconnect(data.OwnToken)
 		},
 	})
+	transporter.AddEventRegistry(servers.ServerEvents)
+	return handler, transporter
 }

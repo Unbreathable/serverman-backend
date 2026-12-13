@@ -29,7 +29,7 @@ func SetupRoutes(ctx internal.RouteContext, g *echo.Group) *websocket_transporte
 	g.Any("/filestream", echo.WrapHandler(hook))
 
 	// Mount the object routes
-	objects.SetupRoutes(ctx, mgr, g.Group("/objects"))
+	objects.SetupRoutes(ctx, mgr, g.Group("/:id/objects"))
 
 	return transporter
 }

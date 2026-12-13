@@ -31,6 +31,7 @@ const (
 	StateEula           ServerState = "eula"
 	StateStarted        ServerState = "started"
 	StateConnectionLost ServerState = "connection_lost"
+	StateStopping       ServerState = "stopping"
 
 	// During bridging
 	StateBridging     ServerState = "bridging"
@@ -81,7 +82,7 @@ type StateEvent struct {
 // Resting states (like StateStarted, StateError, or an idle state) wait for user commands or events.
 func isAutoState(s ServerState) bool {
 	switch s {
-	case StateChecking, StateSync, StateStarting, StateBridging:
+	case StateChecking, StateSync, StateStarting, StateBridging, StateStopping, StateConnectionLost:
 		return true
 	default:
 		return false
@@ -107,6 +108,7 @@ func stepUntilResting(ctx context.Context, m *state.Machine[ServerState, input, 
 type data struct {
 	ctx       context.Context
 	serverId  string
+	rootDir   string
 	serverDir string
 	url       *url.URL
 	cancel    context.CancelFunc
@@ -139,11 +141,12 @@ func (d *data) cleanup() {
 	})
 }
 
-func CreateMachine(ctx context.Context, url *url.URL, serverId, serverDir string, onChange func(StateEvent)) (*state.Machine[ServerState, input, *data], error) {
+func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverDir string, onChange func(StateEvent)) (*state.Machine[ServerState, input, *data], error) {
 	machineCtx, cancel := context.WithCancel(ctx)
 	d := &data{
 		ctx:       machineCtx,
 		serverId:  serverId,
+		rootDir:   rootDir,
 		serverDir: serverDir,
 		url:       url,
 		cancel:    cancel,
@@ -153,9 +156,16 @@ func CreateMachine(ctx context.Context, url *url.URL, serverId, serverDir string
 	// Actually create the state machine with all of the state and their functions
 	builder := state.NewBuilder[ServerState, input](StateChecking, d).
 		State(StateChecking, stateChecking).
+		State(StateAvailable, stateAvailable).
+		State(StateHosted, stateHosted).
+		State(StateWaiting, stateWaiting).
 		State(StateError, stateError).
 		State(StateSync, stateSync).
-		State(StateStarting, stateStarting)
+		State(StateStarting, stateStarting).
+		State(StateStarted, stateStarted).
+		State(StateConnectionLost, stateConnectionLost).
+		State(StateStopping, stateStopping).
+		State(StateEula, stateEula)
 	if onChange != nil {
 		builder.OnChange(func(next ServerState, err error) {
 			ev := StateEvent{State: next}

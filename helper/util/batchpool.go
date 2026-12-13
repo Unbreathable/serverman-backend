@@ -41,6 +41,7 @@ type BatchPool[T any] struct {
 	mu      sync.Mutex
 	wake    *sync.Cond
 	closed  bool
+	active  int
 	pending []*poolCall[T]
 	queue   []poolJob[T]
 	timer   *time.Timer
@@ -162,6 +163,28 @@ func (p *BatchPool[T]) SubmitAll(ctx context.Context, items []T, isSingle func(T
 	return firstErr
 }
 
+// Flush immediately dispatches any pending coalesced batch and waits until all
+// queued and in-flight jobs finish (or ctx is canceled).
+func (p *BatchPool[T]) Flush(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		p.mu.Lock()
+		p.flushLocked()
+		for !p.closed && (len(p.pending) > 0 || len(p.queue) > 0 || p.active > 0) {
+			p.wake.Wait()
+		}
+		p.mu.Unlock()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Close cancels in-flight work, fails queued items, and waits for all workers to exit.
 func (p *BatchPool[T]) Close() {
 	p.closeOnce.Do(func() {
@@ -205,7 +228,7 @@ func (p *BatchPool[T]) flushLocked() {
 	}
 	p.queue = append(p.queue, poolJob[T]{batch: p.pending})
 	p.pending = nil
-	p.wake.Signal()
+	p.wake.Broadcast()
 }
 
 func (p *BatchPool[T]) worker() {
@@ -226,6 +249,7 @@ func (p *BatchPool[T]) worker() {
 		if len(p.queue) == 0 {
 			p.queue = nil
 		}
+		p.active++
 		p.mu.Unlock()
 
 		if job.single != nil {
@@ -244,5 +268,12 @@ func (p *BatchPool[T]) worker() {
 				close(call.done)
 			}
 		}
+
+		p.mu.Lock()
+		p.active--
+		if p.active == 0 && len(p.queue) == 0 && len(p.pending) == 0 {
+			p.wake.Broadcast()
+		}
+		p.mu.Unlock()
 	}
 }

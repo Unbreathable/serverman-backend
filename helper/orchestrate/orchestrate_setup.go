@@ -18,34 +18,44 @@ import (
 	"resty.dev/v3"
 )
 
-const defaultJavaMajor = 21
+const (
+	defaultJavaMajor = 25
+	defaultMCVersion = "26.3"
+	chunkModJarName  = "serverman-chunks.jar"
+)
 
-// SetupServer ensures Java, Fabric Server JAR, and Fabric API mod are downloaded.
-// Returns the paths to the java binary and the fabric server jar.
-func SetupServer(ctx context.Context, runtimesDir, filesDir, mcVersion string) (javaBin, serverJar string, err error) {
+// SetupServer ensures Java, Fabric Server JAR, Fabric API mod, and the chunk mod are ready.
+func (o *Orchestrate) SetupServer(ctx context.Context, runtimesDir string) error {
 	client := resty.New()
 	defer client.Close()
 
-	javaBin, err = ensureJava(ctx, client, runtimesDir, defaultJavaMajor)
+	javaBin, err := ensureJava(ctx, client, runtimesDir, defaultJavaMajor)
 	if err != nil {
-		return "", "", fmt.Errorf("setup java: %w", err)
+		return fmt.Errorf("setup java: %w", err)
 	}
 
-	serverJar = filepath.Join(filesDir, "fabric-server-launch.jar")
-	if err := ensureFabricServer(ctx, client, serverJar, mcVersion); err != nil {
-		return "", "", fmt.Errorf("setup fabric server: %w", err)
+	filesDir := o.filesDir()
+	serverJar := filepath.Join(filesDir, "fabric-server-launch.jar")
+	if err := ensureFabricServer(ctx, client, serverJar, defaultMCVersion); err != nil {
+		return fmt.Errorf("setup fabric server: %w", err)
 	}
 
-	if err := ensureFabricAPI(ctx, client, filepath.Join(filesDir, "mods"), mcVersion); err != nil {
-		return "", "", fmt.Errorf("setup fabric api: %w", err)
+	if err := ensureFabricAPI(ctx, client, filepath.Join(filesDir, "mods"), defaultMCVersion); err != nil {
+		return fmt.Errorf("setup fabric api: %w", err)
 	}
 
-	return javaBin, serverJar, nil
+	if err := ensureChunkMod(filepath.Join(filesDir, "mods")); err != nil {
+		return fmt.Errorf("setup chunk mod: %w", err)
+	}
+
+	o.javaBin = javaBin
+	o.serverJar = serverJar
+	return nil
 }
 
-// IsEULAAccepted reports whether eula.txt in filesDir contains "eula=true".
-func IsEULAAccepted(filesDir string) bool {
-	raw, err := os.ReadFile(filepath.Join(filesDir, "eula.txt"))
+// IsEULAAccepted reports whether eula.txt in the server's files directory contains "eula=true".
+func (o *Orchestrate) IsEULAAccepted() bool {
+	raw, err := os.ReadFile(filepath.Join(o.filesDir(), "eula.txt"))
 	if err != nil {
 		return false
 	}
@@ -57,8 +67,9 @@ func IsEULAAccepted(filesDir string) bool {
 	return false
 }
 
-// AcceptEULA writes "eula=true" to eula.txt in filesDir.
-func AcceptEULA(filesDir string) error {
+// AcceptEULA writes "eula=true" to eula.txt in the server's files directory.
+func (o *Orchestrate) AcceptEULA() error {
+	filesDir := o.filesDir()
 	if err := os.MkdirAll(filesDir, 0o755); err != nil {
 		return err
 	}
@@ -96,7 +107,7 @@ func ensureJava(ctx context.Context, client *resty.Client, runtimesDir string, j
 		javaMajor, osName, archName,
 	)
 
-	tmpArchive := filepath.Join(runtimesDir, fmt.Sprintf("jre-%d.tmp", javaMajor))
+	tmpArchive := filepath.Join(runtimesDir, fmt.Sprintf("jre-%d.archive.tmp", javaMajor))
 	defer os.Remove(tmpArchive)
 
 	log.Info("downloading java runtime", "version", javaMajor, "os", osName, "arch", archName)
@@ -223,6 +234,17 @@ func ensureFabricAPI(ctx context.Context, client *resty.Client, modsDir, mcVersi
 	}
 	log.Info("downloading fabric-api", "mc", mcVersion, "file", filename)
 	return downloadFile(ctx, client, file.URL, destPath)
+}
+
+func ensureChunkMod(modsDir string) error {
+	src, err := os.Open(chunkModJarName)
+	if err != nil {
+		return fmt.Errorf("required %s not found in working directory: %w", chunkModJarName, err)
+	}
+	defer src.Close()
+
+	destPath := filepath.Join(modsDir, chunkModJarName)
+	return writeStream(destPath, 0o644, src)
 }
 
 func fetchJSON(ctx context.Context, client *resty.Client, targetURL string, out any) error {

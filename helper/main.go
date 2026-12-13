@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -19,19 +20,25 @@ import (
 	"github.com/Unbreathable/serverman-backend/helper/state"
 )
 
-var log = lutil.NewLogger("helper")
+var log *slog.Logger
+
+func init() {
+	if os.Getenv("MINIMUM_LOG_LEVEL") == "" {
+		_ = os.Setenv("MINIMUM_LOG_LEVEL", "info")
+	}
+	log = lutil.NewLogger("helper")
+}
 
 func main() {
 	rawURL := flag.String("url", "", "server URL (required)")
-	mcVersion := flag.String("version", "", "minecraft version (required)")
 	id := flag.String("id", "", "ID of the server to pull")
 	// Until account system is implemented, we just hardcode it here
 	accountId := "test"
 	flag.Parse()
 
-	if *rawURL == "" || *id == "" || *mcVersion == "" {
+	if *rawURL == "" || *id == "" {
 		flag.Usage()
-		lutil.Fatal(log, "-url, -version and -id are required")
+		lutil.Fatal(log, "-url and -id are required")
 	}
 
 	parsedURL, err := url.Parse(*rawURL)
@@ -43,7 +50,8 @@ func main() {
 	if err != nil {
 		lutil.Fatal(log, "resolve config dir", "err", err)
 	}
-	serverDir := filepath.Join(configDir, "serverman", accountId, *id)
+	rootDir := filepath.Join(configDir, "serverman")
+	serverDir := filepath.Join(configDir, "serverman", "servers", accountId, *id)
 	if err := os.MkdirAll(serverDir, 0o755); err != nil {
 		lutil.Fatal(log, "create server dir", "dir", serverDir, "err", err)
 	}
@@ -63,7 +71,7 @@ func main() {
 		}
 	}
 
-	machine, err := CreateMachine(ctx, parsedURL, *id, serverDir, sendEvent)
+	machine, err := CreateMachine(ctx, parsedURL, *id, rootDir, serverDir, sendEvent)
 	if err != nil {
 		lutil.Fatal(log, "create machine", "err", err)
 	}

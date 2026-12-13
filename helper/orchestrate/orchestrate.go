@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
@@ -35,6 +37,15 @@ type Orchestrate struct {
 	downloader *Downloader
 	uploader   *Uploader
 	lock       *flock.Flock
+
+	javaBin   string
+	serverJar string
+
+	procMu    sync.Mutex
+	proc      *exec.Cmd
+	procStdin io.WriteCloser
+	procDone  chan error
+	port      uint
 
 	syncers    []Syncer
 	syncCtx    context.Context
@@ -107,6 +118,7 @@ func (o *Orchestrate) filesDir() string {
 
 func (o *Orchestrate) Close() {
 	o.closeOnce.Do(func() {
+		_ = o.StopServer()
 		if o.syncCancel != nil {
 			o.syncCancel()
 			o.syncCancel = nil

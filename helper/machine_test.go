@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/url"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,7 +19,8 @@ func TestMachine_CheckingErrorWindsDown(t *testing.T) {
 	u, err := url.Parse("ws://127.0.0.1:1/ws?id=test")
 	require.NoError(t, err)
 
-	m, err := CreateMachine(ctx, u, "hello", t.TempDir(), nil)
+	dir := t.TempDir()
+	m, err := CreateMachine(ctx, u, "hello", dir, filepath.Join(dir, "server"), nil)
 	require.NoError(t, err)
 	defer m.Close(ctx)
 

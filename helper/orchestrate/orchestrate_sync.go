@@ -63,9 +63,16 @@ func (o *Orchestrate) Sync(ctx context.Context) error {
 
 		// 3.1 Apply updates sequentially in storage
 		for _, v := range versions {
+
+			// For virtual files that have been updated / delete / overwritten, we need to just delete them
 			if !v.IsRealFile() {
+				// There are no errors here for things that are not found
+				if err := o.storage.Delete(v.CompleteKey()); err != nil {
+					return fmt.Errorf("delete virtual file %s: %w", v.CompleteKey(), err)
+				}
 				continue
 			}
+
 			switch v.Operation {
 			case blockbucket.OperationCreate:
 				// Already downloaded to CompleteKey
@@ -179,10 +186,15 @@ func compactVersions(versions []blockbucket.Version) []blockbucket.Version {
 func (o *Orchestrate) initSyncers() error {
 	o.syncers = []Syncer{
 		&NotificationSyncer{
-			url:       o.url,
-			serverId:  o.serverId,
-			serverDir: o.serverDir,
-			vm:        o.vm,
+			filesDir: o.filesDir(),
+			uploader: o.uploader,
+		},
+		&ChunkSyncer{
+			serverDir:  o.serverDir,
+			vm:         o.vm,
+			storage:    o.storage,
+			downloader: o.downloader,
+			uploader:   o.uploader,
 		},
 	}
 	o.syncCtx, o.syncCancel = context.WithCancel(o.ctx)

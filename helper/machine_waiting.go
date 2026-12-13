@@ -5,7 +5,9 @@ import (
 )
 
 // This state checks the current connection and fetches the latest version history.
-func stateWaiting(_ context.Context, _ *data, _ ServerState, i input) (ServerState, error) {
+func stateWaiting(_ context.Context, d *data, _ ServerState, i input) (ServerState, error) {
+	d.cleanupSession()
+
 	if i.Action == ActionStop {
 		return StateError, ErrUserInterrupt
 	}

@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/util"
+	"github.com/dgraph-io/badger/v4"
 	"github.com/zeebo/xxh3"
 	"resty.dev/v3"
 )
@@ -112,6 +114,63 @@ func (u *Uploader) UploadFile(ctx context.Context, objectId, filePath string) er
 	}, true)
 }
 
+// FileUpload pairs an objectId with its on-disk path for immediate batched uploads.
+type FileUpload struct {
+	ObjectId string
+	FilePath string
+}
+
+// UploadFiles uploads multiple files immediately via SubmitAll (bypassing the coalescing window).
+// Files that no longer exist on disk are deleted on the server.
+func (u *Uploader) UploadFiles(ctx context.Context, files []FileUpload) error {
+	items := make([]uploadItem, 0, len(files))
+	for _, f := range files {
+		info, err := os.Stat(f.FilePath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				items = append(items, uploadItem{kind: uploadDelete, objectId: f.ObjectId})
+				continue
+			}
+			return err
+		}
+		if info.IsDir() {
+			continue
+		}
+
+		hash, size, err := hashFile(f.FilePath)
+		if err != nil {
+			return fmt.Errorf("hash %s: %w", f.FilePath, err)
+		}
+		if obj, err := u.vm.GetObject(f.ObjectId); err == nil && obj.Hash == hash {
+			continue
+		}
+
+		if size <= uploadLargeThreshold {
+			if err := u.putFileToStore(blockbucket.PendingBlobKey(f.ObjectId), f.FilePath); err != nil {
+				return err
+			}
+			items = append(items, uploadItem{
+				kind:     uploadBatchPending,
+				objectId: f.ObjectId,
+				hash:     hash,
+				size:     size,
+			})
+		} else {
+			items = append(items, uploadItem{
+				kind:     uploadLargeFile,
+				objectId: f.ObjectId,
+				filePath: f.FilePath,
+				hash:     hash,
+				size:     size,
+			})
+		}
+	}
+
+	return u.pool.SubmitAll(ctx, items, func(item uploadItem) bool {
+		return item.kind != uploadBatchPending
+	})
+}
+
 // UploadPending uploads an object already staged in local storage at blockbucket.PendingBlobKey(objectId).
 // Once confirmed by the server, it is promoted to CompleteBlobKey(objectId), removed from pending, and imported into vm.
 func (u *Uploader) UploadPending(ctx context.Context, objectId string) error {
@@ -157,6 +216,11 @@ func (u *Uploader) Delete(ctx context.Context, objectId string) error {
 		kind:     uploadDelete,
 		objectId: objectId,
 	}, true)
+}
+
+// Flush immediately flushes any coalesced batch and waits for all in-flight uploads to finish.
+func (u *Uploader) Flush(ctx context.Context) error {
+	return u.pool.Flush(ctx)
 }
 
 // Close stops the worker pool and closes the HTTP client.
@@ -237,7 +301,7 @@ func (u *Uploader) uploadLargePendingLocked(ctx context.Context, item uploadItem
 	if err != nil {
 		return err
 	}
-	if err := u.promotePending(item.objectId); err != nil {
+	if err := u.promotePending(item.objectId, v.Hash); err != nil {
 		return err
 	}
 	return u.vm.Import(v)
@@ -309,8 +373,11 @@ func (u *Uploader) runBatch(ctx context.Context, items []uploadItem) []error {
 		return errs
 	}
 
-	for _, objectId := range objectIds {
-		if err := u.promotePending(objectId); err != nil {
+	for _, v := range batchResp.Versions {
+		unlock := u.lockObject(v.ObjectId)
+		err := u.promotePending(v.ObjectId, v.Hash)
+		unlock()
+		if err != nil {
 			fillErrors(errs, err)
 			return errs
 		}
@@ -331,6 +398,9 @@ func (u *Uploader) streamPendingAsComplete(objectIds []string, w io.Writer) erro
 	for _, objectId := range objectIds {
 		r, err := u.store.Get(blockbucket.PendingBlobKey(objectId))
 		if err != nil {
+			if errors.Is(err, badger.ErrKeyNotFound) {
+				continue
+			}
 			return fmt.Errorf("get pending %s: %w", objectId, err)
 		}
 		completeKey := blockbucket.CompleteBlobKey(objectId)
@@ -357,16 +427,25 @@ func (u *Uploader) streamPendingAsComplete(objectIds []string, w io.Writer) erro
 	return nil
 }
 
-// promotePending copies pending:<objectId> to complete:<objectId> and deletes the pending entry.
-func (u *Uploader) promotePending(objectId string) error {
+// promotePending copies pending:<objectId> to complete:<objectId> and deletes pending
+// only if pending still matches uploadedHash. If a newer revision overwrote pending
+// while the upload was in flight, pending is left intact for its own upload.
+func (u *Uploader) promotePending(objectId, uploadedHash string) error {
 	pendingKey := blockbucket.PendingBlobKey(objectId)
 	r, err := u.store.Get(pendingKey)
 	if err != nil {
+		if errors.Is(err, badger.ErrKeyNotFound) {
+			return nil
+		}
 		return fmt.Errorf("promote pending %s: %w", objectId, err)
 	}
-	_, putErr := u.store.Put(blockbucket.CompleteBlobKey(objectId), r)
+	_, putErr := u.store.Put(blockbucket.CompleteBlobKey(objectId), blockbucket.NewHashVerifyReader(r, uploadedHash))
 	_ = r.Close()
 	if putErr != nil {
+		if strings.Contains(putErr.Error(), "hash mismatch") {
+			// Newer revision arrived in pending while this upload was in flight; keep pending.
+			return nil
+		}
 		return fmt.Errorf("write complete %s: %w", objectId, putErr)
 	}
 	_ = u.store.Delete(pendingKey)

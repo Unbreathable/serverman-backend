@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"hash/fnv"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -34,6 +35,9 @@ type Server struct {
 }
 
 func NewServer(id string, serverDir string) (*Server, error) {
+	if err := os.MkdirAll(serverDir, 0o755); err != nil {
+		return nil, err
+	}
 	vm, err := blockbucket.NewVersionManager(filepath.Join(serverDir, "versions.db"))
 	if err != nil {
 		return nil, fmt.Errorf("version manager: %w", err)
