@@ -13,6 +13,7 @@ import (
 func getObject(c echo.Context) error {
 	key := c.Param("*")
 	server := getServer(c)
+
 	r, err := server.Storage.Get(key)
 	if err != nil {
 		if errors.Is(err, blockbucket.ErrInvalidKey) {

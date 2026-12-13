@@ -1,6 +1,8 @@
 package objects
 
 import (
+	"strings"
+
 	"github.com/Liphium/lutil"
 	"github.com/Unbreathable/serverman-backend/backend/internal"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
@@ -20,9 +22,11 @@ func SetupRoutes(ctx internal.RouteContext, serverMan *servers.ServerManager, g 
 			if serverId == "" {
 				return localization.ErrInvalidRequest
 			}
-			key := c.Param("*")
-			if key == "" || len(key) > blockbucket.MaxObjectIdLength {
-				return localization.ErrInvalidRequest
+			if strings.HasSuffix(c.Path(), "/*") {
+				key := c.Param("*")
+				if key == "" || len(key) > blockbucket.MaxObjectIdLength {
+					return localization.ErrInvalidRequest
+				}
 			}
 			token := c.Request().Header.Get("Server-Token")
 			if token == "" {
@@ -41,6 +45,8 @@ func SetupRoutes(ctx internal.RouteContext, serverMan *servers.ServerManager, g 
 		}
 	})
 
+	g.POST("/batch_get", batchGet)
+	g.POST("/batch_set", batchSet)
 	g.GET("/*", getObject)
 	g.PUT("/*", putObject)
 	g.PATCH("/*", patchObject)

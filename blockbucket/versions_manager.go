@@ -165,6 +165,39 @@ func (vm *VersionManager) Create(objectId string, hash string, size int64) (Vers
 	return version, err
 }
 
+// CreateBatch records multiple create operations in a single database transaction.
+func (vm *VersionManager) CreateBatch(items []StreamPutResult) ([]Version, error) {
+	versions := make([]Version, 0, len(items))
+	now := time.Now().UTC()
+
+	err := vm.db.Update(func(tx *bolt.Tx) error {
+		versionsBucket := tx.Bucket(bucketVersions)
+		for _, item := range items {
+			seq, err := versionsBucket.NextSequence()
+			if err != nil {
+				return fmt.Errorf("next sequence: %w", err)
+			}
+			v := Version{
+				Seq:       seq,
+				ObjectId:  item.Key,
+				Operation: OperationCreate,
+				Hash:      item.Hash,
+				Size:      item.Size,
+				CreatedAt: now,
+			}
+			if err := applyVersion(tx, v); err != nil {
+				return err
+			}
+			versions = append(versions, v)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return versions, nil
+}
+
 // Update records an update operation and updates the object metadata.
 func (vm *VersionManager) Update(objectId string, patchId string, hash string, size int64) (Version, error) {
 	version := Version{

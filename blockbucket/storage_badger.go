@@ -2,6 +2,7 @@ package blockbucket
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/dgraph-io/badger/v4"
 	"github.com/dgraph-io/badger/v4/options"
+	"github.com/zeebo/xxh3"
 )
 
 var _ Storage = &BadgerStorage{}
@@ -266,6 +268,167 @@ func (b *BadgerStorage) Get(key string) (BlobReader, error) {
 		totalChunks: meta.Chunks,
 		size:        meta.Size,
 	}, nil
+}
+
+// GetStream implements [Storage].
+//
+// Each found key is written as a length-prefixed frame:
+// [uint16 keyLen][key bytes][int64 valSize][val bytes].
+func (b *BadgerStorage) GetStream(keys []string, w io.Writer) error {
+	seen := make(map[string]struct{}, len(keys))
+	var hdr [10]byte
+
+	return b.db.View(func(tx *badger.Txn) error {
+		for _, key := range keys {
+			if strings.ContainsRune(key, '\x00') || len(key) > MaxObjectIdLength {
+				return ErrInvalidKey
+			}
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+
+			metaItem, err := tx.Get(metaKey(key))
+			if err != nil {
+				if errors.Is(err, badger.ErrKeyNotFound) {
+					continue
+				}
+				return err
+			}
+
+			meta, err := unmarshalMeta(metaItem)
+			if err != nil {
+				return fmt.Errorf("unmarshal meta %q: %w", key, err)
+			}
+
+			binary.BigEndian.PutUint16(hdr[:2], uint16(len(key)))
+			if _, err := w.Write(hdr[:2]); err != nil {
+				return err
+			}
+			if _, err := io.WriteString(w, key); err != nil {
+				return err
+			}
+			binary.BigEndian.PutUint64(hdr[2:10], uint64(meta.Size))
+			if _, err := w.Write(hdr[2:10]); err != nil {
+				return err
+			}
+
+			for i := int32(0); i < meta.Chunks; i++ {
+				chunkItem, err := tx.Get(chunkKey(key, meta.Version, i))
+				if err != nil {
+					return fmt.Errorf("get chunk %d for %q: %w", i, key, err)
+				}
+				if err := chunkItem.Value(func(val []byte) error {
+					_, err := w.Write(val)
+					return err
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// PutStream implements [Storage].
+func (b *BadgerStorage) PutStream(r io.Reader) ([]StreamPutResult, error) {
+	var lenBuf [2]byte
+	var sizeBuf [8]byte
+
+	wb := b.db.NewWriteBatch()
+	defer wb.Cancel()
+
+	// Track latest version/chunks for keys written within this batch in case a key repeats.
+	inBatch := make(map[string]FileMeta)
+	hasher := xxh3.New()
+	var results []StreamPutResult
+
+	for {
+		if _, err := io.ReadFull(r, lenBuf[:]); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return nil, err
+		}
+
+		keyLen := binary.BigEndian.Uint16(lenBuf[:])
+		keyBytes := make([]byte, keyLen)
+		if _, err := io.ReadFull(r, keyBytes); err != nil {
+			return nil, err
+		}
+		key := string(keyBytes)
+		if strings.ContainsRune(key, '\x00') {
+			return nil, ErrInvalidKey
+		}
+
+		if _, err := io.ReadFull(r, sizeBuf[:]); err != nil {
+			return nil, err
+		}
+		valSize := int64(binary.BigEndian.Uint64(sizeBuf[:]))
+		if valSize < 0 {
+			return nil, fmt.Errorf("invalid stream value size: %d", valSize)
+		}
+
+		version := int64(1)
+		deleteUntil := int32(-1)
+		if prev, ok := inBatch[key]; ok {
+			version = prev.Version + 1
+			deleteUntil = prev.Chunks
+		} else if meta, err := b.getMeta(key); err == nil {
+			version = meta.Version + 1
+			deleteUntil = meta.Chunks
+		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+			return nil, fmt.Errorf("get meta %q: %w", key, err)
+		}
+
+		hasher.Reset()
+		remaining := valSize
+		chunk := int32(0)
+		for remaining > 0 {
+			toRead := min(remaining, int64(chunkSize))
+			chunkBuf := make([]byte, toRead)
+			if _, err := io.ReadFull(r, chunkBuf); err != nil {
+				return nil, err
+			}
+			_, _ = hasher.Write(chunkBuf)
+			if err := wb.Set(chunkKey(key, version, chunk), chunkBuf); err != nil {
+				return nil, fmt.Errorf("write chunk %d for %q: %w", chunk, key, err)
+			}
+			remaining -= toRead
+			chunk++
+		}
+
+		meta := FileMeta{
+			Chunks:  chunk,
+			Version: version,
+			Size:    valSize,
+		}
+		metaBytes, err := meta.MarshalMsg(nil)
+		if err != nil {
+			return nil, fmt.Errorf("marshal meta %q: %w", key, err)
+		}
+		if err := wb.Set(metaKey(key), metaBytes); err != nil {
+			return nil, fmt.Errorf("write meta %q: %w", key, err)
+		}
+		inBatch[key] = meta
+
+		for i := int32(0); i < deleteUntil; i++ {
+			if err := wb.Delete(chunkKey(key, version-1, i)); err != nil {
+				return nil, fmt.Errorf("delete old chunk %d for %q: %w", i, key, err)
+			}
+		}
+
+		results = append(results, StreamPutResult{
+			Key:  key,
+			Hash: HashFromHasher(hasher),
+			Size: valSize,
+		})
+	}
+
+	if err := wb.Flush(); err != nil {
+		return nil, err
+	}
+	return results, nil
 }
 
 // Exists implements [Storage].

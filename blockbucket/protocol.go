@@ -31,3 +31,13 @@ type WelcomeEvent struct {
 	Hosted bool   `msg:"hosted"`
 	Token  string `msg:"token"`
 }
+
+//msgp:tuple BatchGetRequest
+type BatchGetRequest struct {
+	Keys []string `msg:"keys"`
+}
+
+//msgp:tuple BatchSetResponse
+type BatchSetResponse struct {
+	Versions []Version `msg:"versions"`
+}

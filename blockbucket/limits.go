@@ -11,4 +11,7 @@ const (
 
 	// MaxObjectIdLength is the maximum allowed byte length of an ObjectId.
 	MaxObjectIdLength = 512
+
+	// MaxBatchKeys is the maximum number of keys allowed in a single GetStream request.
+	MaxBatchKeys = 512
 )
