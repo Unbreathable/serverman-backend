@@ -66,8 +66,9 @@ func (b *Builder[S, I, D]) Build(ctx context.Context) *Machine[S, I, D] {
 }
 
 type request[S comparable, I any] struct {
-	input I
-	reply chan result[S]
+	input      I
+	forceState *S
+	reply      chan result[S]
 }
 
 type result[S comparable] struct {
@@ -105,14 +106,23 @@ func (m *Machine[S, I, D]) Current() S {
 // Send admits an input and waits for its result. Canceling ctx only stops the
 // caller's wait after admission. Close and SendAndCancel can discard queued inputs.
 func (m *Machine[S, I, D]) Send(ctx context.Context, input I) (S, error) {
-	return m.send(ctx, input, false)
+	return m.send(ctx, input, false, nil)
 }
 
 // SendAndCancel replaces queued inputs and cancels the active handler.
 // The replacement runs after the active handler returns, in the same state.
 // Admission must succeed before any queued inputs are discarded or canceled.
 func (m *Machine[S, I, D]) SendAndCancel(ctx context.Context, input I) (S, error) {
-	return m.send(ctx, input, true)
+	return m.send(ctx, input, true, nil)
+}
+
+// SetAndCancel cancels the active handler, discards queued inputs, transitions to
+// target once the active handler unwinds, and runs target's handler with input.
+func (m *Machine[S, I, D]) SetAndCancel(ctx context.Context, target S, input I) (S, error) {
+	if _, exists := m.handlers[target]; !exists {
+		return m.Current(), fmt.Errorf("unregistered target state %v", target)
+	}
+	return m.send(ctx, input, true, &target)
 }
 
 // Close stops admission, cancels the active handler, and discards queued inputs.
@@ -133,7 +143,7 @@ func (m *Machine[S, I, D]) Close(ctx context.Context) error {
 }
 
 // send appends the request and waits for its reply.
-func (m *Machine[S, I, D]) send(ctx context.Context, input I, interrupt bool) (S, error) {
+func (m *Machine[S, I, D]) send(ctx context.Context, input I, interrupt bool, forceState *S) (S, error) {
 	m.mu.Lock()
 	if m.closed || m.ctx.Err() != nil {
 		current := m.current
@@ -153,7 +163,7 @@ func (m *Machine[S, I, D]) send(ctx context.Context, input I, interrupt bool) (S
 			m.cancel()
 		}
 	}
-	m.queue = append(m.queue, request[S, I]{input: input, reply: reply})
+	m.queue = append(m.queue, request[S, I]{input: input, forceState: forceState, reply: reply})
 	m.wake.Signal()
 	m.mu.Unlock()
 
@@ -182,6 +192,9 @@ func (m *Machine[S, I, D]) run(stop func() bool) {
 		m.queue = m.queue[1:]
 		if len(m.queue) == 0 {
 			m.queue = nil
+		}
+		if req.forceState != nil {
+			m.current = *req.forceState
 		}
 		current := m.current
 		ctx, cancel := context.WithCancel(m.ctx)

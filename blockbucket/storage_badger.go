@@ -482,6 +482,14 @@ func (b *BadgerStorage) deleteChunks(tx *badger.Txn, key string, version int64, 
 	return nil
 }
 
+// DeletePrefix implements [Storage].
+func (b *BadgerStorage) DeletePrefix(prefix string) error {
+	if prefix == "" || strings.ContainsRune(prefix, '\x00') {
+		return ErrInvalidKey
+	}
+	return b.db.DropPrefix([]byte(prefix))
+}
+
 // Close implements [Storage].
 func (b *BadgerStorage) Close() error {
 	b.cancel()

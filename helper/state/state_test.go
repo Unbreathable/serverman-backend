@@ -240,6 +240,47 @@ func TestMachineParentCancellation(t *testing.T) {
 	})
 }
 
+func TestMachineSetAndCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		var seenState string
+		var seenInput string
+		machine := NewBuilder[string, string, struct{}]("a", struct{}{}).
+			State("a", func(ctx context.Context, _ struct{}, current string, input string) (string, error) {
+				<-ctx.Done()
+				return "a", ctx.Err()
+			}).
+			State("b", func(ctx context.Context, _ struct{}, current string, input string) (string, error) {
+				seenState = current
+				seenInput = input
+				return "b", nil
+			}).
+			Build(ctx)
+		defer func() { require.NoError(t, machine.Close(ctx)) }()
+
+		// Unregistered target fails without disturbing state.
+		_, err := machine.SetAndCancel(ctx, "missing", "nope")
+		require.Error(t, err)
+		require.Equal(t, "a", machine.Current())
+
+		activeDone := make(chan error, 1)
+		go func() {
+			_, err := machine.Send(ctx, "block")
+			activeDone <- err
+		}()
+		synctest.Wait()
+
+		next, err := machine.SetAndCancel(ctx, "b", "jump")
+		require.NoError(t, err)
+		require.Equal(t, "b", next)
+		require.Equal(t, "b", seenState)
+		require.Equal(t, "jump", seenInput)
+		require.ErrorIs(t, <-activeDone, context.Canceled)
+	})
+}
+
 func await[T any](t *testing.T, ctx context.Context, ch <-chan T) T {
 	t.Helper()
 	select {

@@ -294,6 +294,17 @@ func (vm *VersionManager) Since(seq uint64) ([]Version, error) {
 	return result[:n], nil
 }
 
+// GetObject returns the current metadata for a single object, or ErrNotFound if it does not exist.
+func (vm *VersionManager) GetObject(objectId string) (Object, error) {
+	var obj Object
+	err := vm.db.View(func(tx *bolt.Tx) error {
+		var err error
+		obj, err = getObject(tx.Bucket(bucketObjects), objectId)
+		return err
+	})
+	return obj, err
+}
+
 // GetObjects returns all current objects.
 func (vm *VersionManager) GetObjects() ([]Object, error) {
 	var objects []Object

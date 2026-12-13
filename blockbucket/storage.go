@@ -45,6 +45,9 @@ type Storage interface {
 	// Delete gets rid of the thing at the key.
 	Delete(key string) error
 
+	// DeletePrefix deletes all blobs whose key starts with prefix.
+	DeletePrefix(prefix string) error
+
 	// Close stops background tasks and closes the storage backend.
 	Close() error
 }
