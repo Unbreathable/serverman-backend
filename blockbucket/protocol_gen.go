@@ -27,10 +27,10 @@ func (z *BatchGetRequest) DecodeMsg(dc *msgp.Reader) (err error) {
 	if cap(z.Keys) >= int(zb0002) {
 		z.Keys = (z.Keys)[:zb0002]
 	} else {
-		z.Keys = make([]string, zb0002)
+		z.Keys = make([]BlobKey, zb0002)
 	}
 	for za0001 := range z.Keys {
-		z.Keys[za0001], err = dc.ReadString()
+		err = z.Keys[za0001].DecodeMsg(dc)
 		if err != nil {
 			err = msgp.WrapError(err, "Keys", za0001)
 			return
@@ -52,7 +52,7 @@ func (z *BatchGetRequest) EncodeMsg(en *msgp.Writer) (err error) {
 		return
 	}
 	for za0001 := range z.Keys {
-		err = en.WriteString(z.Keys[za0001])
+		err = z.Keys[za0001].EncodeMsg(en)
 		if err != nil {
 			err = msgp.WrapError(err, "Keys", za0001)
 			return
@@ -68,7 +68,11 @@ func (z *BatchGetRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = append(o, 0x91)
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Keys)))
 	for za0001 := range z.Keys {
-		o = msgp.AppendString(o, z.Keys[za0001])
+		o, err = z.Keys[za0001].MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "Keys", za0001)
+			return
+		}
 	}
 	return
 }
@@ -94,10 +98,10 @@ func (z *BatchGetRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	if cap(z.Keys) >= int(zb0002) {
 		z.Keys = (z.Keys)[:zb0002]
 	} else {
-		z.Keys = make([]string, zb0002)
+		z.Keys = make([]BlobKey, zb0002)
 	}
 	for za0001 := range z.Keys {
-		z.Keys[za0001], bts, err = msgp.ReadStringBytes(bts)
+		bts, err = z.Keys[za0001].UnmarshalMsg(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Keys", za0001)
 			return
@@ -111,7 +115,7 @@ func (z *BatchGetRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 func (z *BatchGetRequest) Msgsize() (s int) {
 	s = 1 + msgp.ArrayHeaderSize
 	for za0001 := range z.Keys {
-		s += msgp.StringPrefixSize + len(z.Keys[za0001])
+		s += z.Keys[za0001].Msgsize()
 	}
 	return
 }

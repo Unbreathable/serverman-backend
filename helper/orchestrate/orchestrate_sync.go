@@ -14,7 +14,7 @@ import (
 // materializes the files/ directory, and starts background syncers.
 func (o *Orchestrate) Sync(ctx context.Context) error {
 	// Drop any unconfirmed pending blobs left over from a previous crash.
-	if err := o.storage.DeletePrefix(blockbucket.PrefixPending); err != nil {
+	if err := o.storage.DeletePrefix(blockbucket.BlobPrefixPending); err != nil {
 		return fmt.Errorf("clear pending: %w", err)
 	}
 
@@ -152,7 +152,7 @@ func compactVersions(versions []blockbucket.Version) []blockbucket.Version {
 		latestSeq   uint64
 	}
 
-	stats := make(map[string]versionStats)
+	stats := make(map[blockbucket.ObjectId]versionStats)
 	for _, v := range versions {
 		st := stats[v.ObjectId]
 		st.latestSeq = v.Seq
@@ -221,7 +221,7 @@ func (o *Orchestrate) initSyncers() error {
 	return nil
 }
 
-func writeObjectToDisk(store blockbucket.Storage, key, destPath string) error {
+func writeObjectToDisk(store blockbucket.Storage, key blockbucket.BlobKey, destPath string) error {
 	r, err := store.Get(key)
 	if err != nil {
 		return fmt.Errorf("get %q: %w", key, err)

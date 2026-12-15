@@ -10,13 +10,13 @@ Every request starts with `op:u8 reqId:u32`. Every response starts with
 Responses may arrive out of order. Serialize each complete frame on the
 writer and read exactly each field's length, even across partial reads.
 
-| Op | Name | Request body | OK response body |
-| --- | --- | --- | --- |
-| 1 | GET | key | data |
-| 2 | PUT | key data | empty |
-| 3 | DELETE | key | empty |
-| 4 | BATCH_GET | count then count keys | count then count read results in request order |
-| 5 | BATCH_PUT | count then count (key data) pairs | empty |
+| Op  | Name      | Request body                      | OK response body                               |
+| --- | --------- | --------------------------------- | ---------------------------------------------- |
+| 1   | GET       | key                               | data                                           |
+| 2   | PUT       | key data                          | empty                                          |
+| 3   | DELETE    | key                               | empty                                          |
+| 4   | BATCH_GET | count then count keys             | count then count read results in request order |
+| 5   | BATCH_PUT | count then count (key data) pairs | empty                                          |
 
 - **key** is a u16 length followed by 1–512 bytes of UTF-8.
 - **data** is a u32 length followed by a complete uncompressed binary NBT

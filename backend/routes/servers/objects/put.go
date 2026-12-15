@@ -13,7 +13,7 @@ import (
 )
 
 func putObject(c echo.Context) error {
-	key := c.Param("*")
+	objectId := blockbucket.ObjectId(c.Param("*"))
 	hash := c.Request().Header.Get("Object-Hash")
 	if hash == "" {
 		return localization.ErrInvalidRequest
@@ -21,7 +21,7 @@ func putObject(c echo.Context) error {
 	server := getServer(c)
 
 	// We don't want the object doing weird shit
-	unlock := server.ObjectLock(key)
+	unlock := server.ObjectLock(string(objectId))
 	defer unlock()
 
 	// Read only as many bytes as we want and put them in there
@@ -29,7 +29,7 @@ func putObject(c echo.Context) error {
 	defer body.Close()
 
 	hasher := xxh3.New()
-	size, err := server.Storage.Put(blockbucket.CompleteBlobKey(key), io.TeeReader(body, hasher))
+	size, err := server.Storage.Put(objectId.CompleteKey(), io.TeeReader(body, hasher))
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
@@ -40,12 +40,12 @@ func putObject(c echo.Context) error {
 
 	currentHash := blockbucket.HashFromHasher(hasher)
 	if currentHash != hash {
-		_ = server.Storage.Delete(blockbucket.CompleteBlobKey(key))
+		_ = server.Storage.Delete(objectId.CompleteKey())
 		return localization.ErrHashMismatch
 	}
-	v, err := server.VM.Create(key, blockbucket.HashFromHasher(hasher), size)
+	v, err := server.VM.Create(objectId, blockbucket.HashFromHasher(hasher), size)
 	if err != nil {
-		_ = server.Storage.Delete(blockbucket.CompleteBlobKey(key))
+		_ = server.Storage.Delete(objectId.CompleteKey())
 		return err
 	}
 

@@ -21,9 +21,9 @@ const (
 
 // DownloadRequest describes a single blob to fetch into local storage.
 type DownloadRequest struct {
-	Key          string // blob key (e.g. v.BlobKey())
-	ExpectedHash string // optional xxh3-128 hex hash; verified if non-empty
-	Large        bool   // true => direct GET /*, false => coalesce into batch_get
+	Key          blockbucket.BlobKey // blob key (e.g. v.BlobKey())
+	ExpectedHash string              // optional xxh3-128 hex hash; verified if non-empty
+	Large        bool                // true => direct GET /*, false => coalesce into batch_get
 }
 
 type inflightDownload struct {
@@ -41,7 +41,7 @@ type Downloader struct {
 	pool    *util.BatchPool[DownloadRequest]
 
 	mu       sync.Mutex
-	inFlight map[string]*inflightDownload
+	inFlight map[blockbucket.BlobKey]*inflightDownload
 }
 
 // NewDownloader creates a Downloader targeting baseURL (e.g. http://host/servers/<id>/objects).
@@ -52,7 +52,7 @@ func NewDownloader(baseURL *url.URL, token string, store blockbucket.Storage) *D
 		token:    token,
 		store:    store,
 		client:   resty.New(),
-		inFlight: make(map[string]*inflightDownload),
+		inFlight: make(map[blockbucket.BlobKey]*inflightDownload),
 	}
 	d.pool = util.NewBatchPool(util.BatchPoolConfig[DownloadRequest]{
 		Workers:     downloadWorkers,
@@ -99,7 +99,7 @@ func (d *Downloader) DownloadAll(ctx context.Context, reqs []DownloadRequest) er
 	seen := make(map[string]struct{}, len(reqs))
 	unique := make([]DownloadRequest, 0, len(reqs))
 	for _, req := range reqs {
-		dedupKey := req.Key + "\x00" + req.ExpectedHash
+		dedupKey := string(req.Key) + "\x00" + req.ExpectedHash
 		if _, ok := seen[dedupKey]; ok {
 			continue
 		}
@@ -120,7 +120,7 @@ func (d *Downloader) fetchSingle(ctx context.Context, req DownloadRequest) error
 		SetContext(ctx).
 		SetHeader("Server-Token", d.token).
 		SetResponseDoNotParse(true).
-		Get(d.baseURL.JoinPath(req.Key).String())
+		Get(d.baseURL.JoinPath(string(req.Key)).String())
 	if err != nil {
 		return fmt.Errorf("download %s: %w", req.Key, err)
 	}
@@ -135,7 +135,7 @@ func (d *Downloader) fetchSingle(ctx context.Context, req DownloadRequest) error
 
 func (d *Downloader) fetchBatch(ctx context.Context, reqs []DownloadRequest) []error {
 	errs := make([]error, len(reqs))
-	keys := make([]string, len(reqs))
+	keys := make([]blockbucket.BlobKey, len(reqs))
 	for i, req := range reqs {
 		keys[i] = req.Key
 	}
@@ -170,7 +170,7 @@ func (d *Downloader) fetchBatch(ctx context.Context, reqs []DownloadRequest) []e
 		return errs
 	}
 
-	byKey := make(map[string]blockbucket.StreamPutResult, len(results))
+	byKey := make(map[blockbucket.BlobKey]blockbucket.StreamPutResult, len(results))
 	for _, res := range results {
 		byKey[res.Key] = res
 	}

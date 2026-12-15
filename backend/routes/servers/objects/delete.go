@@ -11,13 +11,13 @@ import (
 )
 
 func deleteObject(c echo.Context) error {
-	key := c.Param("*")
+	objectId := blockbucket.ObjectId(c.Param("*"))
 	server := getServer(c)
 
-	unlock := server.ObjectLock(key)
+	unlock := server.ObjectLock(string(objectId))
 	defer unlock()
 
-	v, err := server.VM.Delete(key)
+	v, err := server.VM.Delete(objectId)
 	if err != nil {
 		if errors.Is(err, blockbucket.ErrNotFound) {
 			return localization.ErrNotFound
@@ -25,7 +25,7 @@ func deleteObject(c echo.Context) error {
 		return err
 	}
 
-	_ = server.Storage.Delete(blockbucket.CompleteBlobKey(key))
+	_ = server.Storage.Delete(objectId.CompleteKey())
 
 	return util.MsgP(c, http.StatusOK, &v)
 }

@@ -12,7 +12,7 @@ import (
 type chunkReader struct {
 	mu          sync.Mutex
 	txn         *badger.Txn
-	key         string
+	key         BlobKey
 	version     int64
 	totalChunks int32
 	size        int64

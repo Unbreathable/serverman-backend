@@ -12,7 +12,7 @@ import (
 )
 
 func patchObject(c echo.Context) error {
-	key := c.Param("*")
+	objectId := blockbucket.ObjectId(c.Param("*"))
 	hash := c.Request().Header.Get("Object-Hash")
 	if hash == "" {
 		return localization.ErrInvalidRequest
@@ -20,7 +20,7 @@ func patchObject(c echo.Context) error {
 	server := getServer(c)
 
 	// We don't want the object doing weird shit
-	unlock := server.ObjectLock(key)
+	unlock := server.ObjectLock(string(objectId))
 	defer unlock()
 
 	// Read only as many bytes as we want and put them in there
@@ -28,14 +28,14 @@ func patchObject(c echo.Context) error {
 	defer body.Close()
 
 	// Verify the object exists and generate patch id
-	ok, err := server.Storage.Exists(blockbucket.CompleteBlobKey(key))
+	ok, err := server.Storage.Exists(objectId.CompleteKey())
 	if err != nil || !ok {
 		return localization.ErrInvalidRequest
 	}
 	var patchId string
 	for {
 		patchId = util.RandomToken(10)
-		exists, err := server.Storage.Exists(blockbucket.PatchBlobKey(key, patchId))
+		exists, err := server.Storage.Exists(objectId.PatchKey(patchId))
 		if err != nil {
 			return localization.ErrServerError.Base(err)
 		}
@@ -45,7 +45,8 @@ func patchObject(c echo.Context) error {
 	}
 
 	// 1. Write the new patch into storage
-	_, err = server.Storage.Put(blockbucket.PatchBlobKey(key, patchId), body)
+	patchKey := objectId.PatchKey(patchId)
+	_, err = server.Storage.Put(patchKey, body)
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
@@ -55,9 +56,9 @@ func patchObject(c echo.Context) error {
 	}
 
 	// 2. Patch on top of existing storage
-	size, err := blockbucket.ApplyPatch(server.Storage, blockbucket.CompleteBlobKey(key), blockbucket.PatchBlobKey(key, patchId), hash)
+	size, err := blockbucket.ApplyPatch(server.Storage, objectId.CompleteKey(), patchKey, hash)
 	if err != nil {
-		_ = server.Storage.Delete(blockbucket.PatchBlobKey(key, patchId))
+		_ = server.Storage.Delete(patchKey)
 		if strings.Contains(err.Error(), "hash mismatch") {
 			return localization.ErrInvalidRequest.Base(err)
 		}
@@ -65,9 +66,9 @@ func patchObject(c echo.Context) error {
 	}
 
 	// 3. Commit in version history
-	v, err := server.VM.Update(key, patchId, hash, size)
+	v, err := server.VM.Update(objectId, patchId, hash, size)
 	if err != nil {
-		_ = server.Storage.Delete(blockbucket.PatchBlobKey(key, patchId))
+		_ = server.Storage.Delete(patchKey)
 		return err
 	}
 

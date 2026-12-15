@@ -18,7 +18,7 @@ func (z *Object) DecodeMsg(dc *msgp.Reader) (err error) {
 		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
 		return
 	}
-	z.ObjectId, err = dc.ReadString()
+	err = z.ObjectId.DecodeMsg(dc)
 	if err != nil {
 		err = msgp.WrapError(err, "ObjectId")
 		return
@@ -58,7 +58,7 @@ func (z *Object) EncodeMsg(en *msgp.Writer) (err error) {
 	if err != nil {
 		return
 	}
-	err = en.WriteString(z.ObjectId)
+	err = z.ObjectId.EncodeMsg(en)
 	if err != nil {
 		err = msgp.WrapError(err, "ObjectId")
 		return
@@ -96,7 +96,11 @@ func (z *Object) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 6
 	o = append(o, 0x96)
-	o = msgp.AppendString(o, z.ObjectId)
+	o, err = z.ObjectId.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "ObjectId")
+		return
+	}
 	o = msgp.AppendUint64(o, z.LatestSeq)
 	o = msgp.AppendString(o, z.Hash)
 	o = msgp.AppendInt64(o, z.Size)
@@ -117,7 +121,7 @@ func (z *Object) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
 		return
 	}
-	z.ObjectId, bts, err = msgp.ReadStringBytes(bts)
+	bts, err = z.ObjectId.UnmarshalMsg(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "ObjectId")
 		return
@@ -153,7 +157,7 @@ func (z *Object) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Object) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.ObjectId) + msgp.Uint64Size + msgp.StringPrefixSize + len(z.Hash) + msgp.Int64Size + msgp.TimeSize + msgp.TimeSize
+	s = 1 + z.ObjectId.Msgsize() + msgp.Uint64Size + msgp.StringPrefixSize + len(z.Hash) + msgp.Int64Size + msgp.TimeSize + msgp.TimeSize
 	return
 }
 
@@ -226,7 +230,7 @@ func (z *Version) DecodeMsg(dc *msgp.Reader) (err error) {
 		err = msgp.WrapError(err, "Seq")
 		return
 	}
-	z.ObjectId, err = dc.ReadString()
+	err = z.ObjectId.DecodeMsg(dc)
 	if err != nil {
 		err = msgp.WrapError(err, "ObjectId")
 		return
@@ -275,7 +279,7 @@ func (z *Version) EncodeMsg(en *msgp.Writer) (err error) {
 		err = msgp.WrapError(err, "Seq")
 		return
 	}
-	err = en.WriteString(z.ObjectId)
+	err = z.ObjectId.EncodeMsg(en)
 	if err != nil {
 		err = msgp.WrapError(err, "ObjectId")
 		return
@@ -314,7 +318,11 @@ func (z *Version) MarshalMsg(b []byte) (o []byte, err error) {
 	// array header, size 7
 	o = append(o, 0x97)
 	o = msgp.AppendUint64(o, z.Seq)
-	o = msgp.AppendString(o, z.ObjectId)
+	o, err = z.ObjectId.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "ObjectId")
+		return
+	}
 	o = msgp.AppendUint8(o, uint8(z.Operation))
 	o = msgp.AppendString(o, z.PatchId)
 	o = msgp.AppendString(o, z.Hash)
@@ -340,7 +348,7 @@ func (z *Version) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Seq")
 		return
 	}
-	z.ObjectId, bts, err = msgp.ReadStringBytes(bts)
+	bts, err = z.ObjectId.UnmarshalMsg(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "ObjectId")
 		return
@@ -380,6 +388,6 @@ func (z *Version) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Version) Msgsize() (s int) {
-	s = 1 + msgp.Uint64Size + msgp.StringPrefixSize + len(z.ObjectId) + msgp.Uint8Size + msgp.StringPrefixSize + len(z.PatchId) + msgp.StringPrefixSize + len(z.Hash) + msgp.Int64Size + msgp.TimeSize
+	s = 1 + msgp.Uint64Size + z.ObjectId.Msgsize() + msgp.Uint8Size + msgp.StringPrefixSize + len(z.PatchId) + msgp.StringPrefixSize + len(z.Hash) + msgp.Int64Size + msgp.TimeSize
 	return
 }

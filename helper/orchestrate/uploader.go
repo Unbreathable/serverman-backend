@@ -27,23 +27,6 @@ const (
 	uploadLargeThreshold = 256 << 10 // 256 KiB
 )
 
-type uploadKind uint8
-
-const (
-	uploadBatchPending uploadKind = iota + 1
-	uploadLargeFile
-	uploadLargePending
-	uploadDelete
-)
-
-type uploadItem struct {
-	kind     uploadKind
-	objectId string
-	filePath string // set for uploadLargeFile
-	hash     string // xxh3-128 hex hash
-	size     int64
-}
-
 // Uploader sends local file and pending-blob changes to the server using a 4-worker BatchPool.
 // Small items are staged under pending:<objectId> and coalesced into POST /batch_set; large files
 // diff via PATCH (falling back to PUT if the diff exceeds 80% of file size); deletes use DELETE /*.
@@ -53,7 +36,11 @@ type Uploader struct {
 	store   blockbucket.Storage
 	vm      *blockbucket.VersionManager
 	client  *resty.Client
-	pool    *util.BatchPool[uploadItem]
+
+	// For managing all the uploads and keeping everything alive properly
+	batcher  *util.Batcher[blockbucket.ObjectId]
+	jobPool  *util.JobPool
+	lockPool *util.LockPool[blockbucket.ObjectId]
 
 	objectLocks [256]sync.Mutex
 }
@@ -72,19 +59,27 @@ func NewUploader(baseURL *url.URL, token string, store blockbucket.Storage, vm *
 		vm:      vm,
 		client:  resty.New(),
 	}
-	u.pool = util.NewBatchPool(util.BatchPoolConfig[uploadItem]{
-		Workers:     uploadWorkers,
-		MaxBatch:    blockbucket.MaxBatchKeys,
-		BatchWindow: batchWindow,
-		RunSingle:   u.runSingle,
-		RunBatch:    u.runBatch,
-	})
+
+	// Setup batcher and pool for the jobs and batching of small requests
+	u.batcher = util.NewBatcher(batchWindow, int(blockbucket.MaxBatchKeys), u.processBatch)
+	u.jobPool = util.NewJobPool(uploadWorkers)
+	u.lockPool = util.NewLockPool[blockbucket.ObjectId](256)
+
 	return u
 }
 
+func (u *Uploader) processBatch(ctx context.Context, items []blockbucket.ObjectId) error {
+	// TODO: Go implement (only for small anyway)
+	return nil
+}
+
 // UploadFile uploads a file from filePath (typically a snapshot in tmp/) for objectId.
+//
 // Returns nil immediately if the file's hash matches the latest version in vm.
-func (u *Uploader) UploadFile(ctx context.Context, objectId, filePath string) error {
+func (u *Uploader) UploadFile(ctx context.Context, objectId blockbucket.ObjectId, filePath string) error {
+	unlock := u.lockPool.Lock(objectId)
+	defer unlock()
+
 	hash, size, err := hashFile(filePath)
 	if err != nil {
 		return fmt.Errorf("hash %s: %w", filePath, err)
@@ -97,38 +92,76 @@ func (u *Uploader) UploadFile(ctx context.Context, objectId, filePath string) er
 		if err := u.putFileToStore(blockbucket.PendingBlobKey(objectId), filePath); err != nil {
 			return err
 		}
-		return u.pool.Submit(ctx, uploadItem{
-			kind:     uploadBatchPending,
-			objectId: objectId,
-			hash:     hash,
-			size:     size,
-		}, false)
+
+		return u.batcher.DoOne(objectId)
 	}
 
-	return u.pool.Submit(ctx, uploadItem{
-		kind:     uploadLargeFile,
-		objectId: objectId,
-		filePath: filePath,
-		hash:     hash,
-		size:     size,
-	}, true)
+	return u.jobPool.Do(ctx, func(ctx context.Context) error {
+		return u.uploadLargeFileLocked(ctx, objectId, hash, filePath, size)
+	})
+}
+
+func (u *Uploader) uploadLargeFileLocked(ctx context.Context, id blockbucket.ObjectId, hash, path string, size int64) error {
+	completeKey := blockbucket.CompleteBlobKey(id)
+
+	// Try diffing if we already have an older version of this object locally.
+	_, vmErr := u.vm.GetObject(id)
+	exists, existsErr := u.store.Exists(completeKey)
+	if vmErr == nil && existsErr == nil && exists {
+		patchKey := blockbucket.PendingBlobKey(id)
+		patchSize, err := blockbucket.CreatePatch(u.store, completeKey, path, patchKey)
+		if err == nil {
+			defer func() { _ = u.store.Delete(patchKey) }()
+
+			if patchSize <= size*80/100 {
+				v, err := u.sendPatchFromStore(ctx, id, patchKey, hash)
+				if err != nil {
+					return err
+				}
+				if err := u.putFileToStore(completeKey, path); err != nil {
+					return err
+				}
+				return u.vm.Import(v)
+			}
+		}
+	}
+
+	// New file, or patch > 80% of file size: upload full file via PUT.
+	v, err := u.sendPutFromFile(ctx, id, path, hash)
+	if err != nil {
+		return err
+	}
+	if err := u.putFileToStore(completeKey, path); err != nil {
+		return err
+	}
+	return u.vm.Import(v)
 }
 
 // FileUpload pairs an objectId with its on-disk path for immediate batched uploads.
 type FileUpload struct {
-	ObjectId string
+	ObjectId blockbucket.ObjectId
 	FilePath string
 }
 
 // UploadFiles uploads multiple files immediately via SubmitAll (bypassing the coalescing window).
+//
 // Files that no longer exist on disk are deleted on the server.
 func (u *Uploader) UploadFiles(ctx context.Context, files []FileUpload) error {
-	items := make([]uploadItem, 0, len(files))
+
+	// Lock the entire operation
+	ids := make([]blockbucket.ObjectId, len(files))
+	for i, id := range files {
+		ids[i] = id.ObjectId
+	}
+	unlock := u.lockPool.LockAll(ids...)
+	defer unlock()
+
+	small := make([]blockbucket.ObjectId, 0, len(files))
 	for _, f := range files {
 		info, err := os.Stat(f.FilePath)
 		if err != nil {
 			if os.IsNotExist(err) {
-				items = append(items, uploadItem{kind: uploadDelete, objectId: f.ObjectId})
+				items = append(items, batchedUploadItem{kind: uploadDelete, objectId: f.ObjectId})
 				continue
 			}
 			return err
@@ -149,14 +182,12 @@ func (u *Uploader) UploadFiles(ctx context.Context, files []FileUpload) error {
 			if err := u.putFileToStore(blockbucket.PendingBlobKey(f.ObjectId), f.FilePath); err != nil {
 				return err
 			}
-			items = append(items, uploadItem{
-				kind:     uploadBatchPending,
+			small = append(small, batchedUploadItem{
 				objectId: f.ObjectId,
-				hash:     hash,
 				size:     size,
 			})
 		} else {
-			items = append(items, uploadItem{
+			items = append(items, batchedUploadItem{
 				kind:     uploadLargeFile,
 				objectId: f.ObjectId,
 				filePath: f.FilePath,
@@ -166,14 +197,15 @@ func (u *Uploader) UploadFiles(ctx context.Context, files []FileUpload) error {
 		}
 	}
 
-	return u.pool.SubmitAll(ctx, items, func(item uploadItem) bool {
+	return u.pool.SubmitAll(ctx, items, func(item batchedUploadItem) bool {
 		return item.kind != uploadBatchPending
 	})
 }
 
 // UploadPending uploads an object already staged in local storage at blockbucket.PendingBlobKey(objectId).
+//
 // Once confirmed by the server, it is promoted to CompleteBlobKey(objectId), removed from pending, and imported into vm.
-func (u *Uploader) UploadPending(ctx context.Context, objectId string) error {
+func (u *Uploader) UploadPending(ctx context.Context, objectId blockbucket.ObjectId) error {
 	pendingKey := blockbucket.PendingBlobKey(objectId)
 	r, err := u.store.Get(pendingKey)
 	if err != nil {
@@ -194,7 +226,7 @@ func (u *Uploader) UploadPending(ctx context.Context, objectId string) error {
 	}
 
 	if size <= uploadLargeThreshold {
-		return u.pool.Submit(ctx, uploadItem{
+		return u.pool.Submit(ctx, batchedUploadItem{
 			kind:     uploadBatchPending,
 			objectId: objectId,
 			hash:     hash,
@@ -202,7 +234,7 @@ func (u *Uploader) UploadPending(ctx context.Context, objectId string) error {
 		}, false)
 	}
 
-	return u.pool.Submit(ctx, uploadItem{
+	return u.pool.Submit(ctx, batchedUploadItem{
 		kind:     uploadLargePending,
 		objectId: objectId,
 		hash:     hash,
@@ -211,8 +243,8 @@ func (u *Uploader) UploadPending(ctx context.Context, objectId string) error {
 }
 
 // Delete deletes objectId on the server, removes its local blobs, and imports the delete version.
-func (u *Uploader) Delete(ctx context.Context, objectId string) error {
-	return u.pool.Submit(ctx, uploadItem{
+func (u *Uploader) Delete(ctx context.Context, objectId blockbucket.ObjectId) error {
+	return u.pool.Submit(ctx, batchedUploadItem{
 		kind:     uploadDelete,
 		objectId: objectId,
 	}, true)
@@ -229,7 +261,7 @@ func (u *Uploader) Close() error {
 	return u.client.Close()
 }
 
-func (u *Uploader) lockObject(objectId string) func() {
+func (u *Uploader) lockObject(objectId blockbucket.ObjectId) func() {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(objectId))
 	mu := &u.objectLocks[h.Sum32()%uint32(len(u.objectLocks))]
@@ -237,59 +269,7 @@ func (u *Uploader) lockObject(objectId string) func() {
 	return mu.Unlock
 }
 
-func (u *Uploader) runSingle(ctx context.Context, item uploadItem) error {
-	unlock := u.lockObject(item.objectId)
-	defer unlock()
-
-	switch item.kind {
-	case uploadLargeFile:
-		return u.uploadLargeFileLocked(ctx, item)
-	case uploadLargePending:
-		return u.uploadLargePendingLocked(ctx, item)
-	case uploadDelete:
-		return u.deleteLocked(ctx, item.objectId)
-	default:
-		return fmt.Errorf("unexpected single upload kind %d", item.kind)
-	}
-}
-
-func (u *Uploader) uploadLargeFileLocked(ctx context.Context, item uploadItem) error {
-	completeKey := blockbucket.CompleteBlobKey(item.objectId)
-
-	// Try diffing if we already have an older version of this object locally.
-	_, vmErr := u.vm.GetObject(item.objectId)
-	exists, existsErr := u.store.Exists(completeKey)
-	if vmErr == nil && existsErr == nil && exists {
-		patchKey := blockbucket.PatchBlobKey(item.objectId, "tmp-"+item.hash)
-		patchSize, err := blockbucket.CreatePatch(u.store, completeKey, item.filePath, patchKey)
-		if err == nil {
-			defer func() { _ = u.store.Delete(patchKey) }()
-
-			if patchSize <= item.size*80/100 {
-				v, err := u.sendPatchFromStore(ctx, item.objectId, patchKey, item.hash)
-				if err != nil {
-					return err
-				}
-				if err := u.putFileToStore(completeKey, item.filePath); err != nil {
-					return err
-				}
-				return u.vm.Import(v)
-			}
-		}
-	}
-
-	// New file, or patch > 80% of file size: upload full file via PUT.
-	v, err := u.sendPutFromFile(ctx, item.objectId, item.filePath, item.hash)
-	if err != nil {
-		return err
-	}
-	if err := u.putFileToStore(completeKey, item.filePath); err != nil {
-		return err
-	}
-	return u.vm.Import(v)
-}
-
-func (u *Uploader) uploadLargePendingLocked(ctx context.Context, item uploadItem) error {
+func (u *Uploader) uploadLargePendingLocked(ctx context.Context, item batchedUploadItem) error {
 	pendingKey := blockbucket.PendingBlobKey(item.objectId)
 	r, err := u.store.Get(pendingKey)
 	if err != nil {
@@ -307,11 +287,11 @@ func (u *Uploader) uploadLargePendingLocked(ctx context.Context, item uploadItem
 	return u.vm.Import(v)
 }
 
-func (u *Uploader) deleteLocked(ctx context.Context, objectId string) error {
+func (u *Uploader) deleteLocked(ctx context.Context, objectId blockbucket.ObjectId) error {
 	resp, err := u.client.R().
 		SetContext(ctx).
 		SetHeader("Server-Token", u.token).
-		Delete(u.baseURL.JoinPath(objectId).String())
+		Delete(u.baseURL.JoinPath(string(objectId)).String())
 	if err != nil {
 		return fmt.Errorf("delete %s: %w", objectId, err)
 	}
@@ -333,11 +313,11 @@ func (u *Uploader) deleteLocked(ctx context.Context, objectId string) error {
 	return u.vm.Import(v)
 }
 
-func (u *Uploader) runBatch(ctx context.Context, items []uploadItem) []error {
+func (u *Uploader) runBatch(ctx context.Context, items []batchedUploadItem) []error {
 	errs := make([]error, len(items))
 
-	objectIds := make([]string, 0, len(items))
-	seen := make(map[string]struct{}, len(items))
+	objectIds := make([]blockbucket.ObjectId, 0, len(items))
+	seen := make(map[blockbucket.ObjectId]struct{}, len(items))
 	for _, item := range items {
 		if _, ok := seen[item.objectId]; ok {
 			continue
@@ -393,7 +373,7 @@ func (u *Uploader) runBatch(ctx context.Context, items []uploadItem) []error {
 
 // streamPendingAsComplete streams pending:<objectId> blobs framed under complete:<objectId>
 // in the same wire format expected by blockbucket.Storage.PutStream.
-func (u *Uploader) streamPendingAsComplete(objectIds []string, w io.Writer) error {
+func (u *Uploader) streamPendingAsComplete(objectIds []blockbucket.ObjectId, w io.Writer) error {
 	var hdr [10]byte
 	for _, objectId := range objectIds {
 		r, err := u.store.Get(blockbucket.PendingBlobKey(objectId))
@@ -409,7 +389,7 @@ func (u *Uploader) streamPendingAsComplete(objectIds []string, w io.Writer) erro
 			_ = r.Close()
 			return err
 		}
-		if _, err := io.WriteString(w, completeKey); err != nil {
+		if _, err := io.WriteString(w, string(completeKey)); err != nil {
 			_ = r.Close()
 			return err
 		}
@@ -430,7 +410,7 @@ func (u *Uploader) streamPendingAsComplete(objectIds []string, w io.Writer) erro
 // promotePending copies pending:<objectId> to complete:<objectId> and deletes pending
 // only if pending still matches uploadedHash. If a newer revision overwrote pending
 // while the upload was in flight, pending is left intact for its own upload.
-func (u *Uploader) promotePending(objectId, uploadedHash string) error {
+func (u *Uploader) promotePending(objectId blockbucket.ObjectId, uploadedHash string) error {
 	pendingKey := blockbucket.PendingBlobKey(objectId)
 	r, err := u.store.Get(pendingKey)
 	if err != nil {
@@ -452,7 +432,7 @@ func (u *Uploader) promotePending(objectId, uploadedHash string) error {
 	return nil
 }
 
-func (u *Uploader) sendPutFromFile(ctx context.Context, objectId, filePath, hash string) (blockbucket.Version, error) {
+func (u *Uploader) sendPutFromFile(ctx context.Context, objectId blockbucket.ObjectId, filePath, hash string) (blockbucket.Version, error) {
 	f, err := os.Open(filePath)
 	if err != nil {
 		return blockbucket.Version{}, fmt.Errorf("open %s: %w", filePath, err)
@@ -461,7 +441,7 @@ func (u *Uploader) sendPutFromFile(ctx context.Context, objectId, filePath, hash
 	return u.sendObject(ctx, http.MethodPut, objectId, f, hash)
 }
 
-func (u *Uploader) sendPatchFromStore(ctx context.Context, objectId, patchKey, hash string) (blockbucket.Version, error) {
+func (u *Uploader) sendPatchFromStore(ctx context.Context, objectId blockbucket.ObjectId, patchKey blockbucket.BlobKey, hash string) (blockbucket.Version, error) {
 	r, err := u.store.Get(patchKey)
 	if err != nil {
 		return blockbucket.Version{}, fmt.Errorf("get patch %s: %w", patchKey, err)
@@ -470,7 +450,7 @@ func (u *Uploader) sendPatchFromStore(ctx context.Context, objectId, patchKey, h
 	return u.sendObject(ctx, http.MethodPatch, objectId, r, hash)
 }
 
-func (u *Uploader) sendObject(ctx context.Context, method, objectId string, body io.Reader, hash string) (blockbucket.Version, error) {
+func (u *Uploader) sendObject(ctx context.Context, method string, objectId blockbucket.ObjectId, body io.Reader, hash string) (blockbucket.Version, error) {
 	req := u.client.R().
 		SetContext(ctx).
 		SetHeader("Server-Token", u.token).
@@ -480,7 +460,7 @@ func (u *Uploader) sendObject(ctx context.Context, method, objectId string, body
 
 	var resp *resty.Response
 	var err error
-	target := u.baseURL.JoinPath(objectId).String()
+	target := u.baseURL.JoinPath(string(objectId)).String()
 	switch method {
 	case http.MethodPut:
 		resp, err = req.Put(target)
@@ -503,7 +483,7 @@ func (u *Uploader) sendObject(ctx context.Context, method, objectId string, body
 	return v, nil
 }
 
-func (u *Uploader) putFileToStore(blobKey, filePath string) error {
+func (u *Uploader) putFileToStore(blobKey blockbucket.BlobKey, filePath string) error {
 	f, err := os.Open(filePath)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", filePath, err)

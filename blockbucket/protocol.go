@@ -33,7 +33,7 @@ type WelcomeEvent struct {
 
 //msgp:tuple BatchGetRequest
 type BatchGetRequest struct {
-	Keys []string `msg:"keys"`
+	Keys []BlobKey `msg:"keys"`
 }
 
 //msgp:tuple BatchSetResponse

@@ -144,6 +144,15 @@ func (b *Batcher[I]) Do(inputs []I) []BatchOutput[I] {
 	return append([]BatchOutput[I]{main}, others...)
 }
 
+// DoOne submits a single task to the batcher and returns its error directly.
+func (b *Batcher[I]) DoOne(input I) error {
+	out := b.Do([]I{input})
+	if len(out) == 0 {
+		return nil
+	}
+	return out[0].Error
+}
+
 // runBatch is for when we are locked + want to run the entire current batch in queue
 func (b *Batcher[I]) runBatchLocked() {
 

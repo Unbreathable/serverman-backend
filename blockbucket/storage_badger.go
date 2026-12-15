@@ -25,12 +25,12 @@ const (
 )
 
 // chunkKey returns the key for a given chunk of a file.
-func chunkKey(key string, version int64, chunk int32) []byte {
+func chunkKey(key BlobKey, version int64, chunk int32) []byte {
 	return fmt.Appendf(nil, "%s\x00%08d\x00%08d", key, version, chunk)
 }
 
 // metaKey returns the key for the metadata of a file.
-func metaKey(key string) []byte {
+func metaKey(key BlobKey) []byte {
 	return []byte(key)
 }
 
@@ -56,7 +56,7 @@ type BadgerStorage struct {
 }
 
 // lockKey locks the mutex for this specific key and returns the unlock the mutex for the given key.
-func (b *BadgerStorage) lockKey(key string) func() {
+func (b *BadgerStorage) lockKey(key BlobKey) func() {
 	h := fnv.New32a()
 	h.Write([]byte(key))
 	mu := &b.locks[h.Sum32()%uint32(len(b.locks))]
@@ -118,8 +118,8 @@ func (b *BadgerStorage) gcLoop(ctx context.Context) {
 // key cannot contain null bytes (\x00), we use those for the actual parts.
 //
 // This method is concurrency safe.
-func (b *BadgerStorage) Put(key string, r io.Reader) (int64, error) {
-	if strings.ContainsRune(key, '\x00') {
+func (b *BadgerStorage) Put(key BlobKey, r io.Reader) (int64, error) {
+	if strings.ContainsRune(string(key), '\x00') {
 		return 0, ErrInvalidKey
 	}
 
@@ -218,7 +218,7 @@ func unmarshalMeta(item *badger.Item) (FileMeta, error) {
 	return meta, err
 }
 
-func (b *BadgerStorage) getMeta(key string) (FileMeta, error) {
+func (b *BadgerStorage) getMeta(key BlobKey) (FileMeta, error) {
 	var meta FileMeta
 	err := b.db.View(func(txn *badger.Txn) error {
 		item, err := txn.Get(metaKey(key))
@@ -231,7 +231,7 @@ func (b *BadgerStorage) getMeta(key string) (FileMeta, error) {
 	return meta, err
 }
 
-func (b *BadgerStorage) setMeta(key string, meta FileMeta) error {
+func (b *BadgerStorage) setMeta(key BlobKey, meta FileMeta) error {
 	data, err := meta.MarshalMsg(nil)
 	if err != nil {
 		return fmt.Errorf("marshal meta: %w", err)
@@ -242,8 +242,8 @@ func (b *BadgerStorage) setMeta(key string, meta FileMeta) error {
 }
 
 // Get implements [Storage].
-func (b *BadgerStorage) Get(key string) (BlobReader, error) {
-	if strings.ContainsRune(key, '\x00') {
+func (b *BadgerStorage) Get(key BlobKey) (BlobReader, error) {
+	if strings.ContainsRune(string(key), '\x00') {
 		return nil, ErrInvalidKey
 	}
 
@@ -274,13 +274,13 @@ func (b *BadgerStorage) Get(key string) (BlobReader, error) {
 //
 // Each found key is written as a length-prefixed frame:
 // [uint16 keyLen][key bytes][int64 valSize][val bytes].
-func (b *BadgerStorage) GetStream(keys []string, w io.Writer) error {
-	seen := make(map[string]struct{}, len(keys))
+func (b *BadgerStorage) GetStream(keys []BlobKey, w io.Writer) error {
+	seen := make(map[BlobKey]struct{}, len(keys))
 	var hdr [10]byte
 
 	return b.db.View(func(tx *badger.Txn) error {
 		for _, key := range keys {
-			if strings.ContainsRune(key, '\x00') || len(key) > MaxObjectIdLength {
+			if strings.ContainsRune(string(key), '\x00') || len(key) > MaxObjectIdLength {
 				return ErrInvalidKey
 			}
 			if _, ok := seen[key]; ok {
@@ -305,7 +305,7 @@ func (b *BadgerStorage) GetStream(keys []string, w io.Writer) error {
 			if _, err := w.Write(hdr[:2]); err != nil {
 				return err
 			}
-			if _, err := io.WriteString(w, key); err != nil {
+			if _, err := io.WriteString(w, string(key)); err != nil {
 				return err
 			}
 			binary.BigEndian.PutUint64(hdr[2:10], uint64(meta.Size))
@@ -339,7 +339,7 @@ func (b *BadgerStorage) PutStream(r io.Reader) ([]StreamPutResult, error) {
 	defer wb.Cancel()
 
 	// Track latest version/chunks for keys written within this batch in case a key repeats.
-	inBatch := make(map[string]FileMeta)
+	inBatch := make(map[BlobKey]FileMeta)
 	hasher := xxh3.New()
 	var results []StreamPutResult
 
@@ -356,8 +356,8 @@ func (b *BadgerStorage) PutStream(r io.Reader) ([]StreamPutResult, error) {
 		if _, err := io.ReadFull(r, keyBytes); err != nil {
 			return nil, err
 		}
-		key := string(keyBytes)
-		if strings.ContainsRune(key, '\x00') {
+		key := BlobKey(keyBytes)
+		if strings.ContainsRune(string(key), '\x00') {
 			return nil, ErrInvalidKey
 		}
 
@@ -432,8 +432,8 @@ func (b *BadgerStorage) PutStream(r io.Reader) ([]StreamPutResult, error) {
 }
 
 // Exists implements [Storage].
-func (b *BadgerStorage) Exists(key string) (bool, error) {
-	if strings.ContainsRune(key, '\x00') {
+func (b *BadgerStorage) Exists(key BlobKey) (bool, error) {
+	if strings.ContainsRune(string(key), '\x00') {
 		return false, ErrInvalidKey
 	}
 
@@ -448,8 +448,8 @@ func (b *BadgerStorage) Exists(key string) (bool, error) {
 }
 
 // Delete implements [Storage].
-func (b *BadgerStorage) Delete(key string) error {
-	if strings.ContainsRune(key, '\x00') {
+func (b *BadgerStorage) Delete(key BlobKey) error {
+	if strings.ContainsRune(string(key), '\x00') {
 		return ErrInvalidKey
 	}
 
@@ -473,7 +473,7 @@ func (b *BadgerStorage) Delete(key string) error {
 }
 
 // deleteChunks deletes everything of a file until chunks (parameter) within the given transaction.
-func (b *BadgerStorage) deleteChunks(tx *badger.Txn, key string, version int64, chunks int32) error {
+func (b *BadgerStorage) deleteChunks(tx *badger.Txn, key BlobKey, version int64, chunks int32) error {
 	for i := range chunks {
 		if err := tx.Delete(chunkKey(key, version, i)); err != nil {
 			return fmt.Errorf("delete chunk %d: %w", i, err)

@@ -44,7 +44,7 @@ func TestBadgerStorage_PutGetDelete(t *testing.T) {
 
 	cases := []struct {
 		name string
-		key  string
+		key  BlobKey
 		data []byte
 	}{
 		{"empty", "empty", []byte{}},
@@ -148,8 +148,8 @@ func TestBadgerStorage_GetStreamPutStream(t *testing.T) {
 	src := newTestStorage(t)
 	dst := newTestStorage(t)
 
-	k1 := "virtual:chunk:0:0"
-	k2 := "virtual:chunk:0:1"
+	k1 := CompleteBlobKey(VirtualObjectId("chunk:0:0"))
+	k2 := CompleteBlobKey(VirtualObjectId("chunk:0:1"))
 	d1 := []byte("chunk zero data")
 	d2 := make([]byte, chunkSize+512)
 	_, err := rand.Read(d2)
@@ -162,7 +162,7 @@ func TestBadgerStorage_GetStreamPutStream(t *testing.T) {
 
 	t.Run("roundtrip_skips_missing", func(t *testing.T) {
 		var buf bytes.Buffer
-		require.NoError(t, src.GetStream([]string{k1, "missing", k2}, &buf))
+		require.NoError(t, src.GetStream([]BlobKey{k1, "missing", k2}, &buf))
 		results, err := dst.PutStream(&buf)
 		require.NoError(t, err)
 		require.Len(t, results, 2)
@@ -173,7 +173,7 @@ func TestBadgerStorage_GetStreamPutStream(t *testing.T) {
 		require.Equal(t, int64(len(d2)), results[1].Size)
 		require.NotEmpty(t, results[1].Hash)
 
-		for key, want := range map[string][]byte{k1: d1, k2: d2} {
+		for key, want := range map[BlobKey][]byte{k1: d1, k2: d2} {
 			r, err := dst.Get(key)
 			require.NoError(t, err)
 			got, err := io.ReadAll(r)
@@ -188,7 +188,7 @@ func TestBadgerStorage_GetStreamPutStream(t *testing.T) {
 	})
 
 	t.Run("invalid_key", func(t *testing.T) {
-		require.ErrorIs(t, src.GetStream([]string{k1, "bad\x00key"}, io.Discard), ErrInvalidKey)
+		require.ErrorIs(t, src.GetStream([]BlobKey{k1, "bad\x00key"}, io.Discard), ErrInvalidKey)
 	})
 }
 
@@ -199,12 +199,12 @@ func BenchmarkBadgerStorage_GetStream(b *testing.B) {
 	)
 
 	s := newTestStorage(b)
-	keys := make([]string, numKeys)
+	keys := make([]BlobKey, numKeys)
 	payload := make([]byte, chunkBytes)
 	for i := range numKeys {
 		_, err := rand.Read(payload)
 		require.NoError(b, err)
-		keys[i] = "virtual:chunk:" + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		keys[i] = CompleteBlobKey(VirtualObjectId("chunk:" + string(rune('a'+i/26)) + string(rune('a'+i%26))))
 		_, err = s.Put(keys[i], bytes.NewReader(payload))
 		require.NoError(b, err)
 	}

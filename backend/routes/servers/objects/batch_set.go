@@ -3,7 +3,6 @@ package objects
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/util"
@@ -30,15 +29,20 @@ func batchSet(c echo.Context) error {
 	}
 
 	// Convert complete:<objectId> storage keys to objectIds for version history.
-	for i := range results {
-		objectId, ok := strings.CutPrefix(results[i].Key, blockbucket.PrefixComplete)
-		if !ok || objectId == "" || len(objectId) > blockbucket.MaxObjectIdLength {
+	items := make([]blockbucket.CreateBatchItem, len(results))
+	for i, res := range results {
+		objectId, ok := res.Key.CompleteObjectId()
+		if !ok || len(objectId) > blockbucket.MaxObjectIdLength {
 			return localization.ErrInvalidRequest
 		}
-		results[i].Key = objectId
+		items[i] = blockbucket.CreateBatchItem{
+			ObjectId: objectId,
+			Hash:     res.Hash,
+			Size:     res.Size,
+		}
 	}
 
-	versions, err := server.VM.CreateBatch(results)
+	versions, err := server.VM.CreateBatch(items)
 	if err != nil {
 		return err
 	}

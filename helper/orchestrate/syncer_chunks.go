@@ -150,7 +150,7 @@ func (e *ChunkSyncer) handleConnection(ctx context.Context, c net.Conn) {
 			count = int(binary.BigEndian.Uint16(countBuf[:]))
 		}
 
-		keys := make([]string, count)
+		keys := make([]blockbucket.ObjectId, count)
 		var datas [][]byte
 		if op == chunkOpPut || op == chunkOpBatchPut {
 			datas = make([][]byte, count)
@@ -165,7 +165,7 @@ func (e *ChunkSyncer) handleConnection(ctx context.Context, c net.Conn) {
 			if _, err := io.ReadFull(r, keyBytes); err != nil {
 				return
 			}
-			keys[i] = string(keyBytes)
+			keys[i] = blockbucket.ObjectId(keyBytes)
 
 			if datas != nil {
 				var dataLenBuf [4]byte
@@ -184,7 +184,7 @@ func (e *ChunkSyncer) handleConnection(ctx context.Context, c net.Conn) {
 			}
 		}
 
-		go func(op byte, reqID uint32, keys []string, datas [][]byte) {
+		go func(op byte, reqID uint32, keys []blockbucket.ObjectId, datas [][]byte) {
 			switch op {
 			case chunkOpGet:
 				data, found, err := e.getChunk(ctx, keys[0])
@@ -254,8 +254,8 @@ func (e *ChunkSyncer) handleConnection(ctx context.Context, c net.Conn) {
 	}
 }
 
-func (e *ChunkSyncer) readLocalChunk(objectId string) ([]byte, bool, error) {
-	for _, key := range []string{blockbucket.PendingBlobKey(objectId), blockbucket.CompleteBlobKey(objectId)} {
+func (e *ChunkSyncer) readLocalChunk(objectId blockbucket.ObjectId) ([]byte, bool, error) {
+	for _, key := range []blockbucket.BlobKey{objectId.PendingKey(), objectId.CompleteKey()} {
 		r, err := e.storage.Get(key)
 		if err != nil {
 			if errors.Is(err, badger.ErrKeyNotFound) {
@@ -273,7 +273,7 @@ func (e *ChunkSyncer) readLocalChunk(objectId string) ([]byte, bool, error) {
 	return nil, false, nil
 }
 
-func (e *ChunkSyncer) getChunk(ctx context.Context, objectId string) ([]byte, bool, error) {
+func (e *ChunkSyncer) getChunk(ctx context.Context, objectId blockbucket.ObjectId) ([]byte, bool, error) {
 	if data, ok, err := e.readLocalChunk(objectId); err != nil || ok {
 		return data, ok, err
 	}
@@ -296,7 +296,7 @@ func (e *ChunkSyncer) getChunk(ctx context.Context, objectId string) ([]byte, bo
 	return e.readLocalChunk(objectId)
 }
 
-func (e *ChunkSyncer) batchGetChunks(ctx context.Context, keys []string) ([][]byte, error) {
+func (e *ChunkSyncer) batchGetChunks(ctx context.Context, keys []blockbucket.ObjectId) ([][]byte, error) {
 	results := make([][]byte, len(keys))
 	var missingIdx []int
 	var reqs []DownloadRequest
@@ -343,9 +343,9 @@ func (e *ChunkSyncer) batchGetChunks(ctx context.Context, keys []string) ([][]by
 	return results, nil
 }
 
-func (e *ChunkSyncer) putChunks(ctx context.Context, keys []string, datas [][]byte) error {
+func (e *ChunkSyncer) putChunks(ctx context.Context, keys []blockbucket.ObjectId, datas [][]byte) error {
 	for i, objectId := range keys {
-		if _, err := e.storage.Put(blockbucket.PendingBlobKey(objectId), bytes.NewReader(datas[i])); err != nil {
+		if _, err := e.storage.Put(objectId.PendingKey(), bytes.NewReader(datas[i])); err != nil {
 			return fmt.Errorf("stage chunk %s: %w", objectId, err)
 		}
 	}
@@ -353,7 +353,7 @@ func (e *ChunkSyncer) putChunks(ctx context.Context, keys []string, datas [][]by
 	// Uploader coalesces pending chunks into batch_set. Retry with backoff on error.
 	for _, objectId := range keys {
 		e.uploadWg.Add(1)
-		go func(id string) {
+		go func(id blockbucket.ObjectId) {
 			defer e.uploadWg.Done()
 			for attempt := 1; ; attempt++ {
 				err := e.uploader.UploadPending(ctx, id)
@@ -375,9 +375,9 @@ func (e *ChunkSyncer) putChunks(ctx context.Context, keys []string, datas [][]by
 	return nil
 }
 
-func (e *ChunkSyncer) deleteChunk(ctx context.Context, objectId string) error {
-	_ = e.storage.Delete(blockbucket.PendingBlobKey(objectId))
-	_ = e.storage.Delete(blockbucket.CompleteBlobKey(objectId))
+func (e *ChunkSyncer) deleteChunk(ctx context.Context, objectId blockbucket.ObjectId) error {
+	_ = e.storage.Delete(objectId.PendingKey())
+	_ = e.storage.Delete(objectId.CompleteKey())
 	return e.uploader.Delete(ctx, objectId)
 }
 

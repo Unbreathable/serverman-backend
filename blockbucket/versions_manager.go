@@ -29,15 +29,15 @@ func seqKey(seq uint64) []byte {
 	return b
 }
 
-func objVersionPrefix(objectId string) []byte {
+func objVersionPrefix(objectId ObjectId) []byte {
 	return append([]byte(objectId), 0) // this 0 is for safety to make sure that the prefix is unique and doesn't collide with anything
 }
 
-func objVersionKey(objectId string, seqBytes []byte) []byte {
+func objVersionKey(objectId ObjectId, seqBytes []byte) []byte {
 	return append(objVersionPrefix(objectId), seqBytes...)
 }
 
-func getObject(objectsBucket *bolt.Bucket, objectId string) (Object, error) {
+func getObject(objectsBucket *bolt.Bucket, objectId ObjectId) (Object, error) {
 	raw := objectsBucket.Get([]byte(objectId))
 	if raw == nil {
 		return Object{}, ErrNotFound
@@ -75,7 +75,7 @@ func putVersion(versionsBucket, objVersionsBucket *bolt.Bucket, v Version) error
 	return nil
 }
 
-func deleteObjectVersions(versionsBucket, objVersionsBucket *bolt.Bucket, objectId string) error {
+func deleteObjectVersions(versionsBucket, objVersionsBucket *bolt.Bucket, objectId ObjectId) error {
 	prefix := objVersionPrefix(objectId)
 	c := objVersionsBucket.Cursor()
 
@@ -145,7 +145,7 @@ func applyVersion(tx *bolt.Tx, v Version) error {
 
 // Create records a create (or overwrite if the object already exists) operation,
 // deletes any previous versions for the object, and upserts the object metadata.
-func (vm *VersionManager) Create(objectId string, hash string, size int64) (Version, error) {
+func (vm *VersionManager) Create(objectId ObjectId, hash string, size int64) (Version, error) {
 	version := Version{
 		ObjectId:  objectId,
 		Operation: OperationCreate,
@@ -165,8 +165,14 @@ func (vm *VersionManager) Create(objectId string, hash string, size int64) (Vers
 	return version, err
 }
 
+type CreateBatchItem struct {
+	ObjectId ObjectId
+	Hash     string
+	Size     int64
+}
+
 // CreateBatch records multiple create operations in a single database transaction.
-func (vm *VersionManager) CreateBatch(items []StreamPutResult) ([]Version, error) {
+func (vm *VersionManager) CreateBatch(items []CreateBatchItem) ([]Version, error) {
 	versions := make([]Version, 0, len(items))
 	now := time.Now().UTC()
 
@@ -179,7 +185,7 @@ func (vm *VersionManager) CreateBatch(items []StreamPutResult) ([]Version, error
 			}
 			v := Version{
 				Seq:       seq,
-				ObjectId:  item.Key,
+				ObjectId:  item.ObjectId,
 				Operation: OperationCreate,
 				Hash:      item.Hash,
 				Size:      item.Size,
@@ -199,7 +205,7 @@ func (vm *VersionManager) CreateBatch(items []StreamPutResult) ([]Version, error
 }
 
 // Update records an update operation and updates the object metadata.
-func (vm *VersionManager) Update(objectId string, patchId string, hash string, size int64) (Version, error) {
+func (vm *VersionManager) Update(objectId ObjectId, patchId string, hash string, size int64) (Version, error) {
 	version := Version{
 		ObjectId:  objectId,
 		Operation: OperationUpdate,
@@ -221,7 +227,7 @@ func (vm *VersionManager) Update(objectId string, patchId string, hash string, s
 }
 
 // Delete records a delete operation and removes the object metadata.
-func (vm *VersionManager) Delete(objectId string) (Version, error) {
+func (vm *VersionManager) Delete(objectId ObjectId) (Version, error) {
 	version := Version{
 		ObjectId:  objectId,
 		Operation: OperationDelete,
@@ -247,7 +253,7 @@ func (vm *VersionManager) Delete(objectId string) (Version, error) {
 // are collapsed into a single OperationCreate with the latest Seq, Hash, Size, and CreatedAt in O(n).
 func (vm *VersionManager) Since(seq uint64) ([]Version, error) {
 	var result []Version
-	createIdx := make(map[string]int)
+	createIdx := make(map[ObjectId]int)
 
 	err := vm.db.View(func(tx *bolt.Tx) error {
 		c := tx.Bucket(bucketVersions).Cursor()
@@ -295,7 +301,7 @@ func (vm *VersionManager) Since(seq uint64) ([]Version, error) {
 }
 
 // GetObject returns the current metadata for a single object, or ErrNotFound if it does not exist.
-func (vm *VersionManager) GetObject(objectId string) (Object, error) {
+func (vm *VersionManager) GetObject(objectId ObjectId) (Object, error) {
 	var obj Object
 	err := vm.db.View(func(tx *bolt.Tx) error {
 		var err error

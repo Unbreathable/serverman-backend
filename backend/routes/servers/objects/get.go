@@ -11,7 +11,7 @@ import (
 )
 
 func getObject(c echo.Context) error {
-	key := c.Param("*")
+	key := blockbucket.BlobKey(c.Param("*"))
 	server := getServer(c)
 
 	r, err := server.Storage.Get(key)

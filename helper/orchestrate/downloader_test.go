@@ -75,7 +75,7 @@ func TestDownloader_BatchAndSingle(t *testing.T) {
 
 		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/servers/s1/objects/") {
 			getCalls.Add(1)
-			key := strings.TrimPrefix(r.URL.Path, "/servers/s1/objects/")
+			key := blockbucket.BlobKey(strings.TrimPrefix(r.URL.Path, "/servers/s1/objects/"))
 			reader, err := serverStore.Get(key)
 			if err != nil {
 				http.NotFound(w, r)
@@ -107,7 +107,7 @@ func TestDownloader_BatchAndSingle(t *testing.T) {
 	require.Equal(t, int32(1), batchCalls.Load())
 	require.Equal(t, int32(1), getCalls.Load())
 
-	for key, want := range map[string][]byte{
+	for key, want := range map[blockbucket.BlobKey][]byte{
 		"complete:virtual:c1":    small1,
 		"complete:virtual:c2":    small2,
 		"complete:files:big.jar": large,

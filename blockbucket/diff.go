@@ -62,7 +62,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 // ApplyPatch applies the patch stored at patchKey onto targetKey in store,
 // verifies expectedHash if non-empty, writes the resulting complete object back to targetKey,
 // and returns the new object size in bytes.
-func ApplyPatch(store Storage, targetKey, patchKey, expectedHash string) (int64, error) {
+func ApplyPatch(store Storage, targetKey, patchKey BlobKey, expectedHash string) (int64, error) {
 	oldReader, err := store.Get(targetKey)
 	if err != nil {
 		return 0, fmt.Errorf("get target %q: %w", targetKey, err)
@@ -91,7 +91,7 @@ func ApplyPatch(store Storage, targetKey, patchKey, expectedHash string) (int64,
 
 // CreatePatch computes a binary patch transforming oldKey in store into the file at filePath,
 // writes the patch to patchKey in store, and returns the patch size in bytes.
-func CreatePatch(store Storage, oldKey, filePath, patchKey string) (int64, error) {
+func CreatePatch(store Storage, oldKey BlobKey, filePath string, patchKey BlobKey) (int64, error) {
 	oldReader, err := store.Get(oldKey)
 	if err != nil {
 		return 0, fmt.Errorf("get old %q: %w", oldKey, err)

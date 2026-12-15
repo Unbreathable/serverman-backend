@@ -53,10 +53,20 @@ func TestUploader_BatchPutPatchDelete(t *testing.T) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			for i := range results {
-				results[i].Key = strings.TrimPrefix(results[i].Key, blockbucket.PrefixComplete)
+			items := make([]blockbucket.CreateBatchItem, len(results))
+			for i, res := range results {
+				objectId, ok := res.Key.CompleteObjectId()
+				if !assert.True(t, ok) {
+					http.Error(w, "invalid key", http.StatusBadRequest)
+					return
+				}
+				items[i] = blockbucket.CreateBatchItem{
+					ObjectId: objectId,
+					Hash:     res.Hash,
+					Size:     res.Size,
+				}
 			}
-			versions, err := serverVM.CreateBatch(results)
+			versions, err := serverVM.CreateBatch(items)
 			if !assert.NoError(t, err) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -71,7 +81,7 @@ func TestUploader_BatchPutPatchDelete(t *testing.T) {
 			return
 		}
 
-		objectId := strings.TrimPrefix(r.URL.Path, "/servers/s1/objects/")
+		objectId := blockbucket.ObjectId(strings.TrimPrefix(r.URL.Path, "/servers/s1/objects/"))
 		switch r.Method {
 		case http.MethodPut:
 			putCalls.Add(1)

@@ -17,7 +17,7 @@ type BlobReader interface {
 }
 
 type StreamPutResult struct {
-	Key  string
+	Key  BlobKey
 	Hash string
 	Size int64
 }
@@ -27,23 +27,23 @@ type Storage interface {
 	// returning the number of bytes written.
 	//
 	// No null bytes (\x00) allowed in keys.
-	Put(key string, r io.Reader) (int64, error)
+	Put(key BlobKey, r io.Reader) (int64, error)
 
 	// Get should get the current version from the storage backend.
-	Get(key string) (BlobReader, error)
+	Get(key BlobKey) (BlobReader, error)
 
 	// GetStream streams multiple blobs into w in a single read transaction, omitting missing keys.
-	GetStream(keys []string, w io.Writer) error
+	GetStream(keys []BlobKey, w io.Writer) error
 
 	// PutStream reads a stream produced by GetStream and writes each blob into storage,
 	// returning the key, xxh3-128 hex hash, and size of each written blob.
 	PutStream(r io.Reader) ([]StreamPutResult, error)
 
 	// Exists reports whether a blob exists at the given key.
-	Exists(key string) (bool, error)
+	Exists(key BlobKey) (bool, error)
 
 	// Delete gets rid of the thing at the key.
-	Delete(key string) error
+	Delete(key BlobKey) error
 
 	// DeletePrefix deletes all blobs whose key starts with prefix.
 	DeletePrefix(prefix string) error

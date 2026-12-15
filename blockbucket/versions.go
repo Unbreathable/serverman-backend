@@ -28,7 +28,7 @@ const (
 //msgp:tuple Version
 type Version struct {
 	Seq       uint64    `msg:"seq"`
-	ObjectId  string    `msg:"object_id"`
+	ObjectId  ObjectId  `msg:"object_id"`
 	Operation Operation `msg:"operation"`
 	PatchId   string    `msg:"patch_id"`
 	Hash      string    `msg:"hash"`
@@ -38,7 +38,7 @@ type Version struct {
 
 // BlobKey returns the blob storage key for this version: PatchKey() for updates,
 // or CompleteKey() otherwise.
-func (v Version) BlobKey() string {
+func (v Version) BlobKey() BlobKey {
 	if v.Operation == OperationUpdate {
 		return v.PatchKey()
 	}
@@ -46,28 +46,28 @@ func (v Version) BlobKey() string {
 }
 
 // CompleteKey returns the blob storage key for the complete object ("complete:<object_id>").
-func (v Version) CompleteKey() string {
+func (v Version) CompleteKey() BlobKey {
 	return CompleteBlobKey(v.ObjectId)
 }
 
 // PatchKey returns the blob storage key for this version's update patch ("patch:<object_id>:<patch_id>").
-func (v Version) PatchKey() string {
+func (v Version) PatchKey() BlobKey {
 	return PatchBlobKey(v.ObjectId, v.PatchId)
 }
 
 // IsRealFile reports whether this version refers to a regular file under the server's files directory.
 func (v Version) IsRealFile() bool {
-	return IsRealFileId(v.ObjectId)
+	return v.ObjectId.IsRealFile()
 }
 
 // IsVirtualFile reports whether this version refers to a virtual (non-filesystem) object.
 func (v Version) IsVirtualFile() bool {
-	return IsVirtualFileId(v.ObjectId)
+	return v.ObjectId.IsVirtualFile()
 }
 
 //msgp:tuple Object
 type Object struct {
-	ObjectId  string    `msg:"object_id"`
+	ObjectId  ObjectId  `msg:"object_id"`
 	LatestSeq uint64    `msg:"latest_seq"`
 	Hash      string    `msg:"hash"`
 	Size      int64     `msg:"size"`
@@ -76,24 +76,24 @@ type Object struct {
 }
 
 // BlobKey returns the blob storage key for the complete contents of this object.
-func (o Object) BlobKey() string {
+func (o Object) BlobKey() BlobKey {
 	return CompleteBlobKey(o.ObjectId)
 }
 
 // IsRealFile reports whether this object represents a regular file under the server's files directory.
 func (o Object) IsRealFile() bool {
-	return IsRealFileId(o.ObjectId)
+	return o.ObjectId.IsRealFile()
 }
 
 // IsVirtualFile reports whether this object represents a virtual (non-filesystem) object.
 func (o Object) IsVirtualFile() bool {
-	return IsVirtualFileId(o.ObjectId)
+	return o.ObjectId.IsVirtualFile()
 }
 
 // FilePath resolves the on-disk destination path for a real file object under baseDir.
 // Returns ErrInvalidPath if the object is not a real file, is empty, or attempts path traversal outside baseDir.
 func (o Object) FilePath(baseDir string) (string, error) {
-	rel, ok := strings.CutPrefix(o.ObjectId, PrefixFile)
+	rel, ok := strings.CutPrefix(string(o.ObjectId), ObjectPrefixFile)
 	if !ok || rel == "" {
 		return "", ErrInvalidPath
 	}

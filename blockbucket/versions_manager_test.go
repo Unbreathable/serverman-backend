@@ -25,7 +25,7 @@ func TestVersionManagerCreateUpdateDelete(t *testing.T) {
 	v1, err := vm.Create("world/r.0.0.mca", "hash-1", 100)
 	require.NoError(t, err)
 	assert.Equal(t, uint64(1), v1.Seq)
-	assert.Equal(t, "world/r.0.0.mca", v1.ObjectId)
+	assert.Equal(t, ObjectId("world/r.0.0.mca"), v1.ObjectId)
 	assert.Equal(t, OperationCreate, v1.Operation)
 	assert.Equal(t, "hash-1", v1.Hash)
 	assert.Equal(t, int64(100), v1.Size)
@@ -43,7 +43,7 @@ func TestVersionManagerCreateUpdateDelete(t *testing.T) {
 	objs, err := vm.GetObjects()
 	require.NoError(t, err)
 	require.Len(t, objs, 1)
-	assert.Equal(t, "world/r.0.0.mca", objs[0].ObjectId)
+	assert.Equal(t, ObjectId("world/r.0.0.mca"), objs[0].ObjectId)
 	assert.Equal(t, v2.Seq, objs[0].LatestSeq)
 	assert.Equal(t, "hash-2", objs[0].Hash)
 	assert.Equal(t, int64(250), objs[0].Size)
@@ -155,13 +155,13 @@ func TestVersionManagerSinceCollapsesOverwriteAndUpdates(t *testing.T) {
 	require.Len(t, got, 2)
 	assert.Less(t, got[0].Seq, got[1].Seq)
 
-	assert.Equal(t, "a", got[0].ObjectId)
+	assert.Equal(t, ObjectId("a"), got[0].ObjectId)
 	assert.Equal(t, OperationCreate, got[0].Operation)
 	assert.Equal(t, va4.Seq, got[0].Seq)
 	assert.Equal(t, "h4", got[0].Hash)
 	assert.Equal(t, int64(40), got[0].Size)
 
-	assert.Equal(t, "b", got[1].ObjectId)
+	assert.Equal(t, ObjectId("b"), got[1].ObjectId)
 	assert.Equal(t, OperationCreate, got[1].Operation)
 	assert.Equal(t, vb2.Seq, got[1].Seq)
 	assert.Equal(t, "hb2", got[1].Hash)
@@ -204,13 +204,13 @@ func TestVersionManagerLatestVersions(t *testing.T) {
 
 	// Ordered by latest_seq ascending: b (seq 2), then a (seq 4).
 	assert.Equal(t, b1.Seq, got[0].Seq)
-	assert.Equal(t, "b", got[0].ObjectId)
+	assert.Equal(t, ObjectId("b"), got[0].ObjectId)
 	assert.Equal(t, OperationCreate, got[0].Operation)
 	assert.Equal(t, "hash-b1", got[0].Hash)
 	assert.Equal(t, int64(20), got[0].Size)
 
 	assert.Equal(t, a2.Seq, got[1].Seq)
-	assert.Equal(t, "a", got[1].ObjectId)
+	assert.Equal(t, ObjectId("a"), got[1].ObjectId)
 	assert.Equal(t, OperationCreate, got[1].Operation)
 	assert.Equal(t, "hash-a2", got[1].Hash)
 	assert.Equal(t, int64(15), got[1].Size)
@@ -263,7 +263,7 @@ func TestVersionManagerImport(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, objs, 2)
 
-	objByID := map[string]Object{}
+	objByID := map[ObjectId]Object{}
 	for _, o := range objs {
 		objByID[o.ObjectId] = o
 	}
