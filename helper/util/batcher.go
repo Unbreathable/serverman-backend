@@ -1,180 +1,240 @@
 package util
 
 import (
-	"fmt"
-	"maps"
-	"slices"
+	"context"
+	"errors"
+	"sync"
 	"time"
 
 	"github.com/Liphium/lutil"
 )
 
-type BatchOptions struct {
-	BatchDuration time.Duration
-	MaxAmount     int
+var (
+	ErrBatcherClosed = errors.New("batcher has been closed")
+)
+
+type BatchOutput[I any] struct {
+	Inputs []I
+	Error  error
 }
 
-type BatchOutput[I comparable, O any] struct {
-	Err     error
-	Outputs map[I]O
+type Batcher[I any] struct {
+	batchDuration time.Duration
+	maxAmount     int
+	batchFunc     func(context.Context, []I) error
+
+	// We use a channel close to notify all goroutines, then they can safely read the error, not modified after
+	queueErr  *error
+	queueChan chan struct{}
+	queue     []I
+
+	// For closing & flushing
+	ctx      context.Context
+	cancel   context.CancelFunc
+	inFlight int
+	doneCond *sync.Cond
+	closed   bool
+
+	mutex sync.Mutex
+	timer *time.Timer
 }
 
-type BatchRequest[I comparable, O any] struct {
-	Inputs    []I
-	Collector chan BatchOutput[I, O]
-}
-
-type Batcher[I comparable, O any] struct {
-	Options   BatchOptions
-	Collector chan BatchRequest[I, O]
-	BatchFunc func([]I) (map[I]O, error)
-}
-
-func (b *Batcher[I, O]) Init() {
-	if b.Options.MaxAmount <= 0 {
+// NewBatcher creates a new batcher that until `maxAmount` items, waits a max of `batchDuration` to execute `batchFunc`.
+//
+// batchFunc can be blocking, for every batch, we start a goroutine that waits for this.
+func NewBatcher[I any](batchDuration time.Duration, maxAmount int, batchFunc func(context.Context, []I) error) *Batcher[I] {
+	if maxAmount <= 0 {
 		lutil.Fatal(log, "batcher: Batching options max amount can't be zero")
 	}
-	if b.Options.BatchDuration <= 0 {
+	if batchDuration <= 0 {
 		lutil.Fatal(log, "batcher: Batching duration can't be zero")
 	}
+	if batchFunc == nil {
+		lutil.Fatal(log, "batcher: Batching function can't be nil")
+	}
 
-	go func() {
-		currentLength := 0
-		currentRequests := []BatchRequest[I, O]{}
-		var currentTimer *time.Timer = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	b := &Batcher[I]{
+		batchDuration: batchDuration,
+		maxAmount:     maxAmount,
+		batchFunc:     batchFunc,
+		ctx:           ctx,
+		cancel:        cancel,
+	}
+	b.doneCond = sync.NewCond(&b.mutex)
+	return b
+}
 
-		// Returns true when the final function call should be done
-		handleRequest := func(rq BatchRequest[I, O]) bool {
-			if currentLength+len(rq.Inputs) > b.Options.MaxAmount {
-				left := b.Options.MaxAmount - currentLength
-				currentLength += left
-
-				// Add part of the current request to the current batch
-				partCollector := make(chan BatchOutput[I, O], 1)
-				currentRequests = append(currentRequests, BatchRequest[I, O]{
-					Inputs:    rq.Inputs[:left],
-					Collector: partCollector,
-				})
-
-				// Create a new request that processes the last of the inputs
-				newRq := BatchRequest[I, O]{
-					Inputs:    rq.Inputs[left:],
-					Collector: make(chan BatchOutput[I, O], 1),
-				}
-				b.Collector <- newRq
-
-				// Make a new goroutine that collects the final results
-				go func() {
-					part1 := <-partCollector
-					part2 := <-newRq.Collector
-
-					if part1.Err != nil || part2.Err != nil {
-						rq.Collector <- BatchOutput[I, O]{
-							Err: fmt.Errorf("an error occured in parts: part1=%v, part2=%v", part1.Err, part2.Err),
-						}
-					} else {
-
-						// Combine the outputs
-						maps.Copy(part1.Outputs, part2.Outputs)
-						rq.Collector <- BatchOutput[I, O]{
-							Outputs: part1.Outputs,
-						}
-					}
-				}()
-			} else {
-				currentRequests = append(currentRequests, rq)
-				currentLength += len(rq.Inputs)
-			}
-
-			// Create a new timer and return when the current batch isn't enough to statisfy the bounds
-			if currentLength < b.Options.MaxAmount {
-				currentTimer = time.NewTimer(b.Options.BatchDuration)
-				return false
-			}
-
-			return true
-		}
-
-		doFinalRequest := func() {
-			// Copy current inputs and empty
-			copied := slices.Clone(currentRequests)
-			currentRequests = []BatchRequest[I, O]{}
-			currentLength = 0
-			currentTimer = nil
-
-			go func() {
-				// Collect inputs
-				inputs := []I{}
-				for _, rq := range copied {
-					inputs = append(inputs, rq.Inputs...)
-				}
-
-				// Call the batch function with all of the inputs
-				output, err := b.BatchFunc(inputs)
-				if err != nil {
-
-					// Send an error to all of the output channels
-					for _, rq := range copied {
-						rq.Collector <- BatchOutput[I, O]{
-							Err: fmt.Errorf("error during batch request: %v", err),
-						}
-					}
-					return
-				}
-
-				// Send the outputs to everyone (it's a map pointer that's meant to be read-only so no problem in the future PLEASE)
-				res := BatchOutput[I, O]{
-					Outputs: output,
-				}
-				for _, rq := range copied {
-					rq.Collector <- res
-				}
-			}()
-		}
-
-		// The actual loop for the batcher
-		for {
-
-			// If there is a timer, wait for the timer to run out or new requests
-			if currentTimer != nil {
-				select {
-				case rq := <-b.Collector:
-					if handleRequest(rq) {
-						doFinalRequest()
-					}
-					continue
-				case <-currentTimer.C:
-					doFinalRequest()
-					continue
-				}
-			}
-
-			// If there is no timer, just wait for a new request and process it when there
-			rq := <-b.Collector
-			if handleRequest(rq) {
-				doFinalRequest()
-			}
-		}
-	}()
+type waiter[I any] struct {
+	in      []I
+	err     *error
+	outChan chan struct{}
 }
 
 // Submit a task to the batcher
-func (b *Batcher[I, O]) Do(inputs []I) (map[I]O, error) {
-	collector := make(chan BatchOutput[I, O], 1)
-	b.Collector <- BatchRequest[I, O]{
-		Inputs:    inputs,
-		Collector: collector,
+func (b *Batcher[I]) Do(inputs []I) []BatchOutput[I] {
+	main := BatchOutput[I]{
+		Error: nil,
 	}
-	result := <-collector
-	return result.Outputs, result.Err
+	others := []BatchOutput[I]{}
+
+	waiters := []waiter[I]{}
+	from, left := 0, len(inputs)
+	for left > 0 {
+
+		b.mutex.Lock()
+
+		if b.closed {
+			b.mutex.Unlock()
+			others = append(others, BatchOutput[I]{
+				Inputs: inputs[from:],
+				Error:  ErrBatcherClosed,
+			})
+			break
+		}
+
+		// Put anything we can in there (there always has to be space, see below)
+		canPut := min(b.maxAmount-len(b.queue), left)
+		in := inputs[from : from+canPut]
+
+		// Init everything in case not theres
+		if b.queueErr == nil {
+			b.queueErr = new(error)
+			b.queueChan = make(chan struct{})
+		}
+
+		b.queue = append(b.queue, in...)
+
+		waiters = append(waiters, waiter[I]{
+			in:      in,
+			err:     b.queueErr,
+			outChan: b.queueChan,
+		})
+		left -= canPut
+		from += canPut
+
+		// When we have something left (or queue full), we send off the batch immediately, otherwise we wait for more
+		if left != 0 || len(b.queue) == b.maxAmount {
+			b.flushLocked()
+		} else {
+			b.runTimerLocked()
+		}
+
+		b.mutex.Unlock()
+	}
+
+	// Collect all of the errors and map them to inputs based on what we know
+	for _, waiter := range waiters {
+		<-waiter.outChan
+		err := *waiter.err
+
+		if err == nil {
+			main.Inputs = append(main.Inputs, waiter.in...)
+		} else {
+			others = append(others, BatchOutput[I]{
+				Inputs: waiter.in,
+				Error:  err,
+			})
+		}
+	}
+
+	if len(main.Inputs) == 0 {
+		return others
+	}
+	return append([]BatchOutput[I]{main}, others...)
+}
+
+// runBatch is for when we are locked + want to run the entire current batch in queue
+func (b *Batcher[I]) runBatchLocked() {
+
+	// Copy + clear the queue (+ others), then run the batch in a goroutine
+	in, errPtr, queueChan := b.queue, b.queueErr, b.queueChan
+	b.queue, b.queueErr, b.queueChan = nil, nil, nil
+
+	if b.closed {
+		*errPtr = ErrBatcherClosed
+		close(queueChan)
+		return
+	}
+
+	b.inFlight++
+	go func() {
+		err := b.batchFunc(b.ctx, in)
+		*errPtr = err
+		close(queueChan)
+
+		b.mutex.Lock()
+		b.inFlight--
+		if b.inFlight == 0 {
+			b.doneCond.Broadcast()
+		}
+		b.mutex.Unlock()
+	}()
+}
+
+// runTimerLocked start s a timer that will send the batch anyway after BatchDuration, mutex has to be locked for it
+func (b *Batcher[I]) runTimerLocked() {
+	if b.timer == nil {
+		var t *time.Timer
+		t = time.AfterFunc(b.batchDuration, func() {
+			b.mutex.Lock()
+			defer b.mutex.Unlock()
+
+			// If we aren't the same timer, ignore this, a Do flushed this batch before us
+			if b.timer != t {
+				return
+			}
+			b.timer = nil
+
+			// This could be called after a flush (cause of mutex stuff)
+			if b.queueErr == nil || b.queueChan == nil {
+				return
+			}
+
+			b.runBatchLocked()
+		})
+		b.timer = t
+	}
+}
+
+// flushLocked executes the current batch at the end of a timer, the mutex has to be locked for it
+func (b *Batcher[I]) flushLocked() {
+	if b.timer != nil {
+		b.timer.Stop()
+		b.timer = nil
+	}
+
+	if len(b.queue) > 0 {
+		b.runBatchLocked()
+	}
 }
 
 // Take any batches and flush them through.
-func (b *Batcher[I, O]) Flush() error {
-	return nil
+//
+// This will block literally until all requests have stopped, new ones on top of that. Make sure to not call this when you add a bunch of stuff in here.
+//
+// CAN NOT BE CALLED FROM WITHIN THE BATCHER.
+func (b *Batcher[I]) Flush() {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	b.flushLocked()
+	for b.inFlight > 0 {
+		b.doneCond.Wait()
+	}
 }
 
-// Close the batcher and cancel and current batches. If you want to still run them through, please use Flush before calling this.
-func (b *Batcher[I, O]) Close() error {
-	return nil
+// Close the batcher and cancel current batches, waits for them to end. If you want to still run them though, please use Flush before calling this.
+//
+// CAN NOT BE CALLED FROM WITHIN THE BATCHER.
+func (b *Batcher[I]) Close() {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	b.closed = true
+	b.flushLocked()
+	b.cancel()
+	for b.inFlight > 0 {
+		b.doneCond.Wait()
+	}
 }
