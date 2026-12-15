@@ -13,72 +13,135 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestBatcher_TimerFlush(t *testing.T) {
-	var calls atomic.Int32
-	b := NewBatcher(30*time.Millisecond, 5, func(ctx context.Context, inputs []int) error {
-		calls.Add(1)
-		assert.Equal(t, []int{1, 2}, inputs)
-		return nil
-	})
-	defer b.Close()
+func TestBatcher_Do(t *testing.T) {
+	tests := []struct {
+		name      string
+		timeout   time.Duration
+		maxAmount int
+		inputs    []int
+		check     func(t *testing.T, out []BatchOutput[int], calls int32, elapsed time.Duration)
+	}{
+		{
+			name:      "timer flush",
+			timeout:   30 * time.Millisecond,
+			maxAmount: 5,
+			inputs:    []int{1, 2},
+			check: func(t *testing.T, out []BatchOutput[int], calls int32, _ time.Duration) {
+				require.Len(t, out, 1)
+				assert.NoError(t, out[0].Error)
+				assert.Equal(t, []int{1, 2}, out[0].Inputs)
+				assert.Equal(t, int32(1), calls)
+			},
+		},
+		{
+			name:      "exact max amount flushes immediately",
+			timeout:   5 * time.Second,
+			maxAmount: 3,
+			inputs:    []int{1, 2, 3},
+			check: func(t *testing.T, out []BatchOutput[int], calls int32, elapsed time.Duration) {
+				require.Len(t, out, 1)
+				assert.NoError(t, out[0].Error)
+				assert.Equal(t, []int{1, 2, 3}, out[0].Inputs)
+				assert.Equal(t, int32(1), calls)
+				assert.Less(t, elapsed, time.Second)
+			},
+		},
+		{
+			name:      "nil inputs",
+			timeout:   20 * time.Millisecond,
+			maxAmount: 5,
+			inputs:    nil,
+			check: func(t *testing.T, out []BatchOutput[int], calls int32, _ time.Duration) {
+				assert.Empty(t, out)
+				assert.Zero(t, calls)
+			},
+		},
+		{
+			name:      "empty slice inputs",
+			timeout:   20 * time.Millisecond,
+			maxAmount: 5,
+			inputs:    []int{},
+			check: func(t *testing.T, out []BatchOutput[int], calls int32, _ time.Duration) {
+				assert.Empty(t, out)
+				assert.Zero(t, calls)
+			},
+		},
+	}
 
-	out := b.Do([]int{1, 2})
-	require.Len(t, out, 1)
-	assert.NoError(t, out[0].Error)
-	assert.Equal(t, []int{1, 2}, out[0].Inputs)
-	assert.Equal(t, int32(1), calls.Load())
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			b := NewBatcher(tc.timeout, tc.maxAmount, func(ctx context.Context, inputs []int) error {
+				calls.Add(1)
+				return nil
+			})
+			defer b.Close()
+
+			start := time.Now()
+			out := b.Do(tc.inputs)
+			tc.check(t, out, calls.Load(), time.Since(start))
+		})
+	}
 }
 
-func TestBatcher_ExactMaxAmountFlushesImmediately(t *testing.T) {
-	b := NewBatcher(5*time.Second, 3, func(ctx context.Context, inputs []int) error {
-		return nil
-	})
-	defer b.Close()
-
-	start := time.Now()
-	out := b.Do([]int{1, 2, 3})
-	elapsed := time.Since(start)
-
-	require.Len(t, out, 1)
-	assert.NoError(t, out[0].Error)
-	assert.Equal(t, []int{1, 2, 3}, out[0].Inputs)
-	assert.Less(t, elapsed, time.Second)
-}
-
-func TestBatcher_MultiBatchSplitAndErrors(t *testing.T) {
+func TestBatcher_Errors(t *testing.T) {
 	errBoom := errors.New("boom")
 
-	b := NewBatcher(30*time.Millisecond, 2, func(ctx context.Context, inputs []int) error {
-		if slices.Contains(inputs, 3) {
-			return errBoom
-		}
-		return nil
-	})
-	defer b.Close()
+	tests := []struct {
+		name      string
+		timeout   time.Duration
+		maxAmount int
+		inputs    []int
+		handler   func(ctx context.Context, inputs []int) error
+		check     func(t *testing.T, out []BatchOutput[int])
+	}{
+		{
+			name:      "multi-batch split merges successes and separates failures",
+			timeout:   30 * time.Millisecond,
+			maxAmount: 2,
+			inputs:    []int{1, 2, 3, 4, 5},
+			handler: func(ctx context.Context, inputs []int) error {
+				if slices.Contains(inputs, 3) {
+					return errBoom
+				}
+				return nil
+			},
+			check: func(t *testing.T, out []BatchOutput[int]) {
+				require.Len(t, out, 2)
 
-	out := b.Do([]int{1, 2, 3, 4, 5})
-	require.Len(t, out, 2)
+				// Successful batches ([1, 2] and [5]) are merged into the first BatchOutput
+				assert.NoError(t, out[0].Error)
+				assert.ElementsMatch(t, []int{1, 2, 5}, out[0].Inputs)
 
-	// Successful batches ([1, 2] and [5]) are merged into the first BatchOutput
-	assert.NoError(t, out[0].Error)
-	assert.ElementsMatch(t, []int{1, 2, 5}, out[0].Inputs)
+				// Failed batch ([3, 4]) is returned separately
+				assert.ErrorIs(t, out[1].Error, errBoom)
+				assert.Equal(t, []int{3, 4}, out[1].Inputs)
+			},
+		},
+		{
+			name:      "all errors omits empty success output",
+			timeout:   20 * time.Millisecond,
+			maxAmount: 2,
+			inputs:    []int{1, 2, 3},
+			handler: func(ctx context.Context, inputs []int) error {
+				return errBoom
+			},
+			check: func(t *testing.T, out []BatchOutput[int]) {
+				require.Len(t, out, 2)
+				for _, o := range out {
+					assert.ErrorIs(t, o.Error, errBoom)
+				}
+			},
+		},
+	}
 
-	// Failed batch ([3, 4]) is returned separately
-	assert.ErrorIs(t, out[1].Error, errBoom)
-	assert.Equal(t, []int{3, 4}, out[1].Inputs)
-}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := NewBatcher(tc.timeout, tc.maxAmount, tc.handler)
+			defer b.Close()
 
-func TestBatcher_AllErrorsOmitsEmptySuccessOutput(t *testing.T) {
-	errFail := errors.New("fail")
-	b := NewBatcher(20*time.Millisecond, 2, func(ctx context.Context, inputs []int) error {
-		return errFail
-	})
-	defer b.Close()
-
-	out := b.Do([]int{1, 2, 3})
-	require.Len(t, out, 2)
-	for _, o := range out {
-		assert.ErrorIs(t, o.Error, errFail)
+			tc.check(t, b.Do(tc.inputs))
+		})
 	}
 }
 
@@ -187,17 +250,4 @@ func TestBatcher_CloseCancelsQueuedAndRunning(t *testing.T) {
 	require.Len(t, afterClose, 1)
 	assert.ErrorIs(t, afterClose[0].Error, ErrBatcherClosed)
 	assert.Equal(t, []int{4, 5}, afterClose[0].Inputs)
-}
-
-func TestBatcher_EmptyInputs(t *testing.T) {
-	var called atomic.Bool
-	b := NewBatcher(20*time.Millisecond, 5, func(ctx context.Context, inputs []int) error {
-		called.Store(true)
-		return nil
-	})
-	defer b.Close()
-
-	assert.Empty(t, b.Do(nil))
-	assert.Empty(t, b.Do([]int{}))
-	assert.False(t, called.Load())
 }
