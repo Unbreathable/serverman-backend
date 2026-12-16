@@ -2,6 +2,7 @@ package servers
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 
@@ -62,4 +63,21 @@ func (m *ServerManager) GetOrOpen(id string) (*Server, error) {
 
 	m.servers[id] = srv
 	return srv, nil
+}
+
+// Delete closes an open server (if any), removes it from the manager, and deletes its data directory.
+func (m *ServerManager) Delete(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if s, ok := m.servers[id]; ok {
+		s.Close()
+		delete(m.servers, id)
+	}
+
+	serverDir := filepath.Join(m.dataDir, fmt.Sprintf("server-%s", id))
+	if err := os.RemoveAll(serverDir); err != nil {
+		return fmt.Errorf("remove server %s dir: %w", id, err)
+	}
+	return nil
 }

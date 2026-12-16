@@ -6,6 +6,7 @@ import (
 	"github.com/Liphium/magic/pkg/databases/postgres"
 	"github.com/Liphium/magic/v4"
 	"github.com/Liphium/magic/v4/mconfig"
+	"github.com/Liphium/magic/v4/scripting"
 )
 
 // BuildMagicConfig defines the development services and environment for Magic.
@@ -39,5 +40,11 @@ func BuildMagicConfig() magic.Config {
 			_ = ctx.LoadSecretsToEnvironment(".env")
 		},
 		StartFunction: Start,
+		Scripts: []scripting.Script{
+			scripting.CreateScript("create-account", "Create an account in the database.", CreateAccount),
+			scripting.CreateScript("create-server", "Create a server for an existing account.", CreateServer),
+			scripting.CreateScript("add-member", "Add an account as a member of a server.", AddMember),
+			scripting.CreateScript("wipe", "Reset the database and remove local server data directories.", Wipe),
+		},
 	}
 }

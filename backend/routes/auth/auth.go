@@ -1,10 +1,16 @@
 package auth
 
 import (
-	"github.com/Unbreathable/serverman-backend/backend/internal/services"
+	"github.com/Unbreathable/serverman-backend/backend/internal"
+	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
 	"github.com/labstack/echo/v4"
 )
 
-func SetupRoutes(services *services.Services, g *echo.Group) {
-	g.POST("/confirm", confirm)
+func SetupRoutes(ctx internal.RouteContext, g *echo.Group) *auth.Auth {
+	a := auth.NewAuth(ctx.Services)
+
+	g.POST("/challenge", challenge(a))
+	g.POST("/confirm", confirm(a))
+
+	return a
 }

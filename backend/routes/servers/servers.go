@@ -3,10 +3,13 @@ package servers
 import (
 	"os"
 	"path/filepath"
+	"uuid"
 
 	"github.com/Liphium/lutil"
 	websocket_transporter "github.com/Liphium/neoroute/transporter/websocket/v2"
 	"github.com/Unbreathable/serverman-backend/backend/internal"
+	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
+	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
 	"github.com/Unbreathable/serverman-backend/backend/routes/servers/filestream"
 	"github.com/Unbreathable/serverman-backend/backend/routes/servers/objects"
@@ -28,15 +31,36 @@ func SetupRoutes(ctx internal.RouteContext, g *echo.Group) *websocket_transporte
 
 	g.Any("/filestream", echo.WrapHandler(hook))
 
-	// Server management routes
-	g.GET("", listServers(mgr))
-	g.GET("/:id", getServer(mgr))
-	g.DELETE("/:id", deleteServer(mgr))
-	g.POST("/:id/members", addMember(mgr))
-	g.DELETE("/:id/members/:memberId", removeMember(mgr))
-
 	// Mount the object routes
 	objects.SetupRoutes(ctx, mgr, g.Group("/:id/objects"))
+
+	// Server management routes
+	s := g.Group("", ctx.Auth.Middleware())
+	s.GET("", listServers(mgr))
+	s.POST("", createServer(mgr))
+
+	sId := s.Group("/:id", func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			id, err := uuid.Parse(c.Param("id"))
+			if err != nil {
+				return localization.ErrInvalidRequest.Base(err)
+			}
+
+			if err := mgr.Services.DB.
+				WithContext(c.Request().Context()).
+				Where("server_id = ? AND account_id = ?", id, auth.AccountUUID(c)).
+				First(&servers.ServerMember{}).Error; err != nil {
+				return localization.ErrAuthForbidden
+			}
+
+			return next(c)
+		}
+	})
+
+	sId.GET("", getServer(mgr))
+	sId.DELETE("", deleteServer(mgr))
+	sId.POST("/members", addMember(mgr))
+	sId.DELETE("/members/:memberId", removeMember(mgr))
 
 	return transporter
 }

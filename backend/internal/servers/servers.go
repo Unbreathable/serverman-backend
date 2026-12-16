@@ -18,6 +18,7 @@ import (
 
 var log = lutil.NewLogger("servers")
 
+const AccountServerLimit = 5
 const tokenLength = 32
 const reconnectDuration = 30 * time.Second
 
@@ -54,6 +55,12 @@ func NewServer(id string, serverDir string) (*Server, error) {
 		Storage: str,
 		Events:  neoroute.NewAdapterRegistry(),
 	}, nil
+}
+
+func (s *Server) Close() {
+	_ = s.VM.Close()
+	_ = s.Storage.Close()
+	s.Events.DisconnectAll()
 }
 
 // Lock locks the server to one user, returning whether we used the token to lock.

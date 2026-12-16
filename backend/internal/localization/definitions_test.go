@@ -34,11 +34,11 @@ func TestErrorHandler(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/localized", nil))
-	require.Equal(t, http.StatusConflict, rec.Code)
+	require.Equal(t, http.StatusForbidden, rec.Code)
 
 	var body map[string]any
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&body))
-	require.Equal(t, "auth.username_taken", body["error"])
+	require.Equal(t, "auth.forbidden", body["error"])
 	require.Equal(t, map[string]any{"username": "julian"}, body["context"])
 
 	rec = httptest.NewRecorder()

@@ -4,11 +4,15 @@ import (
 	"net/http"
 
 	"github.com/Unbreathable/serverman-backend/backend/internal"
+	"github.com/Unbreathable/serverman-backend/backend/routes/auth"
 	"github.com/Unbreathable/serverman-backend/backend/routes/servers"
 	"github.com/labstack/echo/v4"
 )
 
 func SetupRoutes(ctx internal.RouteContext, g *echo.Group) {
+
+	// Auth routes
+	ctx.Auth = auth.SetupRoutes(ctx, g.Group("/auth"))
 
 	// Server routes (filestream WebSocket transporter + HTTP blob download)
 	servers.SetupRoutes(ctx, g.Group("/servers"))

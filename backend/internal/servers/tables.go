@@ -2,9 +2,9 @@ package servers
 
 import (
 	"time"
+	"uuid"
 
 	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
-	"github.com/google/uuid"
 )
 
 type ServerRecord struct {
