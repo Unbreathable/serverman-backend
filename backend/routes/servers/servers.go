@@ -23,10 +23,17 @@ func SetupRoutes(ctx internal.RouteContext, g *echo.Group) *websocket_transporte
 		lutil.Fatal(log, "data directory not found", "dir", os.Getenv("DATA_DIRECTORY"))
 	}
 
-	mgr := servers.NewServerManager(dataDir)
+	mgr := servers.NewServerManager(ctx.Services, dataDir)
 	hook, transporter := filestream.CreateTransporter(mgr)
 
 	g.Any("/filestream", echo.WrapHandler(hook))
+
+	// Server management routes
+	g.GET("", listServers(mgr))
+	g.GET("/:id", getServer(mgr))
+	g.DELETE("/:id", deleteServer(mgr))
+	g.POST("/:id/members", addMember(mgr))
+	g.DELETE("/:id/members/:memberId", removeMember(mgr))
 
 	// Mount the object routes
 	objects.SetupRoutes(ctx, mgr, g.Group("/:id/objects"))

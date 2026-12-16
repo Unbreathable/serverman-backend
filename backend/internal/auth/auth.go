@@ -18,6 +18,7 @@ var log = lutil.NewLogger("auth")
 
 const (
 	challengeDuration = time.Minute * 5
+	sessionDuration   = time.Hour * 12 // Re-new on requests
 )
 
 // So not just anyone can create an account
@@ -35,6 +36,9 @@ type Auth struct {
 
 	// UUID -> *Challenge
 	challenges *ristretto.Cache[string, *Challenge]
+
+	// Token -> UUID for sessions
+	sessions *ristretto.Cache[string, string]
 }
 
 func NewAuth(s *services.Services) *Auth {
@@ -67,6 +71,8 @@ func (a *Auth) NewChallenge(mcUuid string) (*Challenge, error) {
 		return nil, localization.ErrInvalidRequest.Base(err)
 	}
 
+	// TODO: Actually do some kind of request
+
 	ch := &Challenge{
 		Challenge: util.RandomToken(32),
 		Token:     util.RandomToken(32),
@@ -77,16 +83,18 @@ func (a *Auth) NewChallenge(mcUuid string) (*Challenge, error) {
 }
 
 // RedeemChallenge redeems an open challenge for the auth.
-func (a *Auth) RedeemChallenge(mcUuid, challenge, token string) bool {
+func (a *Auth) RedeemChallenge(mcUuid, token string) (string, error) {
 	ch, ok := a.challenges.Get(mcUuid)
-	if !ok {
-		return false
+	if !ok || token != ch.Token {
+		return "", localization.ErrAuthForbidden
 	}
 
 	ch.Attempts++
 	if ch.Attempts >= 5 {
-		return false
+		return "", localization.ErrAuthForbidden
 	}
 
-	return true
+	// TODO: Verify
+
+	return "test-token", nil
 }

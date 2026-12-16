@@ -4,20 +4,30 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+
+	"github.com/Liphium/lutil"
+	"github.com/Unbreathable/serverman-backend/backend/internal/services"
 )
 
-// ServerManager keeps one open VersionManager + Storage per server ID so WebSocket
-// and HTTP routes share the same underlying Badger/bbolt handles without lock conflicts.
+// ServerManager keeps one open VersionManager + Storage per server ID so WebSocket and HTTP routes share the same underlying Badger/bbolt handles without lock conflicts.
 type ServerManager struct {
-	dataDir string
-	mu      sync.RWMutex
-	servers map[string]*Server
+	Services *services.Services
+	dataDir  string
+	mu       sync.RWMutex
+	servers  map[string]*Server
 }
 
-func NewServerManager(dataDir string) *ServerManager {
+func NewServerManager(srv *services.Services, dataDir string) *ServerManager {
+	if srv != nil && srv.DB != nil {
+		if err := srv.DB.AutoMigrate(&ServerRecord{}, &ServerMember{}); err != nil {
+			lutil.Fatal(log, "couldn't migrate server tables", "err", err)
+		}
+	}
+
 	return &ServerManager{
-		dataDir: dataDir,
-		servers: make(map[string]*Server),
+		Services: srv,
+		dataDir:  dataDir,
+		servers:  make(map[string]*Server),
 	}
 }
 
