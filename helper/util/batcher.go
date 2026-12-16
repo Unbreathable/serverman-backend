@@ -71,12 +71,11 @@ type waiter[I any] struct {
 	outChan chan struct{}
 }
 
-// Submit a task to the batcher
+// Submit a task to the batcher.
+//
+// The list return is always not nil, only non nil errors are in the batchoutput list.
 func (b *Batcher[I]) Do(inputs []I) []BatchOutput[I] {
-	main := BatchOutput[I]{
-		Error: nil,
-	}
-	others := []BatchOutput[I]{}
+	outputs := []BatchOutput[I]{}
 
 	waiters := []waiter[I]{}
 	from, left := 0, len(inputs)
@@ -86,7 +85,7 @@ func (b *Batcher[I]) Do(inputs []I) []BatchOutput[I] {
 
 		if b.closed {
 			b.mutex.Unlock()
-			others = append(others, BatchOutput[I]{
+			outputs = append(outputs, BatchOutput[I]{
 				Inputs: inputs[from:],
 				Error:  ErrBatcherClosed,
 			})
@@ -127,21 +126,15 @@ func (b *Batcher[I]) Do(inputs []I) []BatchOutput[I] {
 	for _, waiter := range waiters {
 		<-waiter.outChan
 		err := *waiter.err
-
-		if err == nil {
-			main.Inputs = append(main.Inputs, waiter.in...)
-		} else {
-			others = append(others, BatchOutput[I]{
+		if err != nil {
+			outputs = append(outputs, BatchOutput[I]{
 				Inputs: waiter.in,
 				Error:  err,
 			})
 		}
 	}
 
-	if len(main.Inputs) == 0 {
-		return others
-	}
-	return append([]BatchOutput[I]{main}, others...)
+	return outputs
 }
 
 // DoOne submits a single task to the batcher and returns its error directly.

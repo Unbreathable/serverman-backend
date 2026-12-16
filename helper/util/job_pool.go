@@ -73,17 +73,20 @@ func (j *JobPool) Do(ctx context.Context, handler func(ctx context.Context) erro
 }
 
 // DoAll runs handlers concurrently across at most maxWorkers goroutines, returning the first error encountered and canceling remaining work.
-func (j *JobPool) DoAll(ctx context.Context, handlers []func(ctx context.Context) error) error {
+//
+// Returns a list of job errors bound to the exact index of the handlers slice.
+func (j *JobPool) DoAll(ctx context.Context, handlers []func(ctx context.Context) error) []error {
 	if len(handlers) == 0 {
 		return nil
 	}
 	if len(handlers) == 1 {
-		return j.Do(ctx, handlers[0])
+		return []error{j.Do(ctx, handlers[0])}
 	}
 
 	g, gctx := errgroup.WithContext(ctx)
 	var next atomic.Int64
 
+	errs := make([]error, len(handlers))
 	workers := min(len(handlers), j.maxWorkers)
 	for range workers {
 		g.Go(func() error {
@@ -92,13 +95,28 @@ func (j *JobPool) DoAll(ctx context.Context, handlers []func(ctx context.Context
 				if idx >= len(handlers) {
 					return nil
 				}
-				if err := j.Do(gctx, handlers[idx]); err != nil {
+				err := j.Do(gctx, handlers[idx])
+				errs[idx] = err
+				if err != nil {
 					return err
 				}
 			}
 		})
 	}
-	return g.Wait()
+
+	if err := g.Wait(); err != nil {
+		for i := int(next.Load()); i < len(handlers); i++ {
+			errs[i] = err
+		}
+	}
+	return errs
+}
+
+// Flush waits for all jobs to finish. It does not cancel any running jobs.
+func (j *JobPool) Flush() {
+	j.wgMutex.Lock()
+	j.wg.Wait()
+	j.wgMutex.Unlock()
 }
 
 // Close closes the job pool and cancels any running jobs.

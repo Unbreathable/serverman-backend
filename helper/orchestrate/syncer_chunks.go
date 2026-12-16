@@ -82,9 +82,7 @@ func (e *ChunkSyncer) Start(ctx context.Context) (<-chan error, error) {
 // goroutines to finish (or ctx to be canceled).
 func (e *ChunkSyncer) Flush(ctx context.Context) error {
 	if e.uploader != nil {
-		if err := e.uploader.Flush(ctx); err != nil {
-			return err
-		}
+		e.uploader.Flush(ctx)
 	}
 
 	done := make(chan struct{})
@@ -289,6 +287,7 @@ func (e *ChunkSyncer) getChunk(ctx context.Context, objectId blockbucket.ObjectI
 	if err := e.downloader.Download(ctx, DownloadRequest{
 		Key:          obj.BlobKey(),
 		ExpectedHash: obj.Hash,
+		Batch:        true,
 	}); err != nil {
 		return nil, false, fmt.Errorf("download chunk %s: %w", objectId, err)
 	}
@@ -322,12 +321,13 @@ func (e *ChunkSyncer) batchGetChunks(ctx context.Context, keys []blockbucket.Obj
 		reqs = append(reqs, DownloadRequest{
 			Key:          obj.BlobKey(),
 			ExpectedHash: obj.Hash,
+			Batch:        true,
 		})
 	}
 
 	if len(reqs) > 0 {
-		if err := e.downloader.DownloadAll(ctx, reqs); err != nil {
-			return nil, fmt.Errorf("batch download chunks: %w", err)
+		if outputs := e.downloader.DownloadAll(reqs); len(outputs) > 0 {
+			return nil, fmt.Errorf("batch download chunks: %w", outputs[0].Error)
 		}
 		for _, idx := range missingIdx {
 			data, ok, err := e.readLocalChunk(keys[idx])
@@ -356,7 +356,7 @@ func (e *ChunkSyncer) putChunks(ctx context.Context, keys []blockbucket.ObjectId
 		go func(id blockbucket.ObjectId) {
 			defer e.uploadWg.Done()
 			for attempt := 1; ; attempt++ {
-				err := e.uploader.UploadPending(ctx, id)
+				err := e.uploader.UploadPending(id)
 				if err == nil || errors.Is(err, badger.ErrKeyNotFound) || ctx.Err() != nil {
 					return
 				}
@@ -378,7 +378,7 @@ func (e *ChunkSyncer) putChunks(ctx context.Context, keys []blockbucket.ObjectId
 func (e *ChunkSyncer) deleteChunk(ctx context.Context, objectId blockbucket.ObjectId) error {
 	_ = e.storage.Delete(objectId.PendingKey())
 	_ = e.storage.Delete(objectId.CompleteKey())
-	return e.uploader.Delete(ctx, objectId)
+	return e.uploader.Delete(objectId)
 }
 
 func writeBytesFrame(w *bufio.Writer, data []byte) error {

@@ -14,11 +14,11 @@ import (
 
 func TestTranslateErrorIsAndUnwrap(t *testing.T) {
 	cause := errors.New("upstream timeout")
-	err := localization.ErrProvider.Base(cause)
+	err := localization.ErrAuthForbidden.Base(cause)
 
-	require.True(t, errors.Is(err, localization.ErrProvider))
+	require.True(t, errors.Is(err, localization.ErrAuthForbidden))
 	require.True(t, errors.Is(err, cause))
-	require.False(t, errors.Is(err, localization.ErrInvalidSignIn))
+	require.False(t, errors.Is(err, localization.ErrInvalidRequest))
 }
 
 func TestErrorHandler(t *testing.T) {
@@ -26,7 +26,7 @@ func TestErrorHandler(t *testing.T) {
 	e.HTTPErrorHandler = localization.EchoErrorHandler
 
 	e.GET("/localized", func(c echo.Context) error {
-		return localization.ErrUsernameTaken.WithContext(localization.ContextMap{"username": "julian"})
+		return localization.ErrAuthForbidden.WithContext(localization.ContextMap{"username": "julian"})
 	})
 	e.GET("/internal", func(c echo.Context) error {
 		return errors.New("secret db error")

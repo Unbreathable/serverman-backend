@@ -16,14 +16,14 @@ import (
 const (
 	downloadWorkers        = 4
 	downloadBatchWindow    = 50 * time.Millisecond
-	downloadLargeThreshold = 256 << 10 // 256 KiB
+	downloadLargeThreshold = 1024 << 10 // 1 MB
 )
 
 // DownloadRequest describes a single blob to fetch into local storage.
 type DownloadRequest struct {
 	Key          blockbucket.BlobKey // blob key (e.g. v.BlobKey())
 	ExpectedHash string              // optional xxh3-128 hex hash; verified if non-empty
-	Large        bool                // true => direct GET /*, false => coalesce into batch_get
+	Batch        bool                // If this file should be downloaded in the batcher or directly from the server
 }
 
 type inflightDownload struct {
@@ -38,8 +38,11 @@ type Downloader struct {
 	token   string
 	store   blockbucket.Storage
 	client  *resty.Client
-	pool    *util.BatchPool[DownloadRequest]
 
+	jobPool *util.JobPool
+	batcher *util.Batcher[DownloadRequest]
+
+	// For tracking in flight downloads, when downloaded we just use the same thing
 	mu       sync.Mutex
 	inFlight map[blockbucket.BlobKey]*inflightDownload
 }
@@ -54,12 +57,12 @@ func NewDownloader(baseURL *url.URL, token string, store blockbucket.Storage) *D
 		client:   resty.New(),
 		inFlight: make(map[blockbucket.BlobKey]*inflightDownload),
 	}
-	d.pool = util.NewBatchPool(util.BatchPoolConfig[DownloadRequest]{
-		Workers:     downloadWorkers,
-		MaxBatch:    blockbucket.MaxBatchKeys,
-		BatchWindow: downloadBatchWindow,
-		RunSingle:   d.fetchSingle,
-		RunBatch:    d.fetchBatch,
+
+	d.jobPool = util.NewJobPool(downloadWorkers)
+	d.batcher = util.NewBatcher(downloadBatchWindow, int(blockbucket.MaxBatchKeys), func(ctx context.Context, reqs []DownloadRequest) error {
+		return d.jobPool.Do(ctx, func(ctx context.Context) error {
+			return d.fetchBatch(ctx, reqs)
+		})
 	})
 	return d
 }
@@ -81,7 +84,14 @@ func (d *Downloader) Download(ctx context.Context, req DownloadRequest) error {
 	d.inFlight[req.Key] = entry
 	d.mu.Unlock()
 
-	err := d.pool.Submit(ctx, req, req.Large)
+	var err error
+	if req.Batch {
+		err = d.batcher.DoOne(req)
+	} else {
+		err = d.jobPool.Do(ctx, func(ctx context.Context) error {
+			return d.fetchSingle(ctx, req)
+		})
+	}
 
 	d.mu.Lock()
 	if d.inFlight[req.Key] == entry {
@@ -94,24 +104,67 @@ func (d *Downloader) Download(ctx context.Context, req DownloadRequest) error {
 	return err
 }
 
-// DownloadAll deduplicates reqs by key+hash and dispatches them immediately to the pool.
-func (d *Downloader) DownloadAll(ctx context.Context, reqs []DownloadRequest) error {
+// DownloadAll deduplicates reqs by key+hash and dispatches batched and direct downloads in parallel.
+// Only non-nil errors are returned.
+func (d *Downloader) DownloadAll(reqs []DownloadRequest) []util.BatchOutput[DownloadRequest] {
 	seen := make(map[string]struct{}, len(reqs))
-	unique := make([]DownloadRequest, 0, len(reqs))
+	batched := make([]DownloadRequest, 0, len(reqs))
+	directReqs := make([]DownloadRequest, 0, len(reqs))
+	handlers := make([]func(ctx context.Context) error, 0, len(reqs))
+
 	for _, req := range reqs {
 		dedupKey := string(req.Key) + "\x00" + req.ExpectedHash
 		if _, ok := seen[dedupKey]; ok {
 			continue
 		}
 		seen[dedupKey] = struct{}{}
-		unique = append(unique, req)
+
+		if req.Batch {
+			batched = append(batched, req)
+		} else {
+			directReqs = append(directReqs, req)
+			handlers = append(handlers, func(ctx context.Context) error {
+				return d.fetchSingle(ctx, req)
+			})
+		}
 	}
-	return d.pool.SubmitAll(ctx, unique, func(r DownloadRequest) bool { return r.Large })
+
+	var g sync.WaitGroup
+
+	var directOutputs []util.BatchOutput[DownloadRequest]
+	if len(handlers) > 0 {
+		g.Go(func() {
+			errs := d.jobPool.DoAll(context.Background(), handlers)
+			for i, err := range errs {
+				if err != nil {
+					directOutputs = append(directOutputs, util.BatchOutput[DownloadRequest]{
+						Inputs: []DownloadRequest{directReqs[i]},
+						Error:  err,
+					})
+				}
+			}
+		})
+	}
+
+	var batchOutputs []util.BatchOutput[DownloadRequest]
+	if len(batched) > 0 {
+		g.Go(func() {
+			batchOutputs = d.batcher.Do(batched)
+		})
+	}
+
+	g.Wait()
+
+	outputs := make([]util.BatchOutput[DownloadRequest], 0, len(directOutputs)+len(batchOutputs))
+	outputs = append(outputs, directOutputs...)
+	outputs = append(outputs, batchOutputs...)
+	return outputs
 }
 
 // Close stops the worker pool and closes the HTTP client.
 func (d *Downloader) Close() error {
-	d.pool.Close()
+	d.batcher.Close()
+	d.jobPool.Close()
 	return d.client.Close()
 }
 
@@ -133,8 +186,7 @@ func (d *Downloader) fetchSingle(ctx context.Context, req DownloadRequest) error
 	return err
 }
 
-func (d *Downloader) fetchBatch(ctx context.Context, reqs []DownloadRequest) []error {
-	errs := make([]error, len(reqs))
+func (d *Downloader) fetchBatch(ctx context.Context, reqs []DownloadRequest) error {
 	keys := make([]blockbucket.BlobKey, len(reqs))
 	for i, req := range reqs {
 		keys[i] = req.Key
@@ -142,8 +194,7 @@ func (d *Downloader) fetchBatch(ctx context.Context, reqs []DownloadRequest) []e
 
 	payload, err := (&blockbucket.BatchGetRequest{Keys: keys}).MarshalMsg(nil)
 	if err != nil {
-		fillErrors(errs, fmt.Errorf("marshal batch_get: %w", err))
-		return errs
+		return fmt.Errorf("marshal batch_get: %w", err)
 	}
 
 	resp, err := d.client.R().
@@ -154,40 +205,36 @@ func (d *Downloader) fetchBatch(ctx context.Context, reqs []DownloadRequest) []e
 		SetResponseDoNotParse(true).
 		Post(d.baseURL.JoinPath("batch_get").String())
 	if err != nil {
-		fillErrors(errs, fmt.Errorf("batch_get: %w", err))
-		return errs
+		return fmt.Errorf("batch_get: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode() < http.StatusOK || resp.StatusCode() >= http.StatusMultipleChoices {
-		fillErrors(errs, fmt.Errorf("batch_get: unexpected status %s", resp.Status()))
-		return errs
+		return fmt.Errorf("batch_get: unexpected status %s", resp.Status())
 	}
 
 	results, err := d.store.PutStream(resp.Body)
 	if err != nil {
-		fillErrors(errs, err)
-		return errs
+		return err
 	}
 
 	byKey := make(map[blockbucket.BlobKey]blockbucket.StreamPutResult, len(results))
 	for _, res := range results {
 		byKey[res.Key] = res
 	}
-	for i, req := range reqs {
+	var firstErr error
+	for _, req := range reqs {
 		res, ok := byKey[req.Key]
 		if !ok {
-			errs[i] = fmt.Errorf("object %q not found in batch response", req.Key)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("object %q not found in batch response", req.Key)
+			}
 		} else if req.ExpectedHash != "" && res.Hash != req.ExpectedHash {
 			_ = d.store.Delete(req.Key)
-			errs[i] = fmt.Errorf("hash mismatch for %q: got %s, want %s", req.Key, res.Hash, req.ExpectedHash)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("hash mismatch for %q: got %s, want %s", req.Key, res.Hash, req.ExpectedHash)
+			}
 		}
 	}
-	return errs
-}
-
-func fillErrors(errs []error, err error) {
-	for i := range errs {
-		errs[i] = err
-	}
+	return firstErr
 }

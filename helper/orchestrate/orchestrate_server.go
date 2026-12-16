@@ -150,9 +150,7 @@ func (o *Orchestrate) FlushUploads(ctx context.Context) error {
 		}
 	}
 	if o.uploader != nil {
-		if err := o.uploader.Flush(ctx); err != nil && firstErr == nil {
-			firstErr = err
-		}
+		o.uploader.Flush(ctx)
 	}
 	return firstErr
 }

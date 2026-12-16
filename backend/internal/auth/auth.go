@@ -1,101 +1,92 @@
 package auth
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
-	"net/url"
 	"os"
+	"slices"
+	"strings"
+	"time"
+	"uuid"
 
 	"github.com/Liphium/lutil"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/services"
-	"github.com/markbates/goth"
+	"github.com/Unbreathable/serverman-backend/backend/util"
+	"github.com/dgraph-io/ristretto/v2"
 )
 
 var log = lutil.NewLogger("auth")
 
-// Auth manages OAuth providers, accounts, credentials, and sessions in PostgreSQL.
+const (
+	challengeDuration = time.Minute * 5
+)
+
+// So not just anyone can create an account
+var allowedUUIDs = strings.Split(os.Getenv("ALLOWED_UUIDS"), ",")
+
+type Challenge struct {
+	Challenge string
+	Token     string
+	Attempts  int
+	created   time.Time
+}
+
 type Auth struct {
-	services    *services.Services
-	providers   map[string]goth.Provider
-	frontendURL *url.URL
+	srv *services.Services
+
+	// UUID -> *Challenge
+	challenges *ristretto.Cache[string, *Challenge]
 }
 
-// New migrates auth tables and registers the providers returned by the supplied factories.
-func New(svcs *services.Services, factories ...ProviderFactory) (*Auth, error) {
-	if err := migrate(svcs.DB); err != nil {
-		return nil, err
-	}
-
+func NewAuth(s *services.Services) *Auth {
 	a := &Auth{
-		services:  svcs,
-		providers: make(map[string]goth.Provider),
+		srv: s,
 	}
 
-	for _, create := range factories {
-		provider, err := create()
-		if err != nil {
-			return nil, err
-		}
-		if provider != nil {
-			a.providers[provider.Name()] = provider
-		}
-	}
+	s.DB.AutoMigrate(&Account{})
 
-	if len(a.providers) > 0 || os.Getenv("FRONTEND_URL") != "" {
-		frontendURL, err := configuredURL("FRONTEND_URL")
-		if err != nil {
-			return nil, err
-		}
-		a.frontendURL = frontendURL
-	}
-
-	return a, nil
-}
-
-// ValidateToken checks that the provided token matches the stored hash for the given state.
-func (a *Auth) GetProviders() map[string]goth.Provider {
-	return a.providers
-}
-
-// FrontendURL returns a copy of the configured frontend URL.
-func (a *Auth) FrontendURL() *url.URL {
-	if a.frontendURL == nil {
-		return nil
-	}
-	frontend := *a.frontendURL
-	return &frontend
-}
-
-// configuredURL reads an HTTP base URL used for callbacks and frontend redirects.
-func configuredURL(name string) (*url.URL, error) {
-	value, err := url.Parse(os.Getenv(name))
-	if err != nil || (value.Scheme != "http" && value.Scheme != "https") ||
-		value.Hostname() == "" || value.User != nil || value.RawQuery != "" || value.Fragment != "" {
-		return nil, fmt.Errorf("%s must be an absolute HTTP or HTTPS URL", name)
-	}
-	return value, nil
-}
-
-// tokenHash returns the hashed representation of a credential.
-func tokenHash(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
-
-// exchange fetches the provider identity without exposing provider credentials.
-func exchange(provider goth.Provider, serialized, code string) (goth.User, error) {
-	session, err := provider.UnmarshalSession(serialized)
+	ch, err := ristretto.NewCache[string, *Challenge](nil)
 	if err != nil {
-		return goth.User{}, localization.ErrProvider.Base(fmt.Errorf("restore OAuth provider session: %w", err))
+		lutil.Fatal(log, "couldn't create cache", "err", err)
 	}
-	if _, err := session.Authorize(provider, url.Values{"code": {code}}); err != nil {
-		return goth.User{}, localization.ErrProvider.Base(fmt.Errorf("exchange OAuth authorization code: %w", err))
+	a.challenges = ch
+
+	return a
+}
+
+func IsUUIDAllowed(uuid string) bool {
+	return util.IsDev() || slices.Contains(allowedUUIDs, uuid)
+}
+
+// NewChallenge creates a new challenge for logging in with a Minecraft account
+func (a *Auth) NewChallenge(mcUuid string) (*Challenge, error) {
+	if !IsUUIDAllowed(mcUuid) {
+		return nil, localization.ErrAuthForbidden
 	}
-	user, err := provider.FetchUser(session)
+	_, err := uuid.Parse(mcUuid)
 	if err != nil {
-		return goth.User{}, localization.ErrProvider.Base(fmt.Errorf("fetch OAuth provider user: %w", err))
+		return nil, localization.ErrInvalidRequest.Base(err)
 	}
-	return user, nil
+
+	ch := &Challenge{
+		Challenge: util.RandomToken(32),
+		Token:     util.RandomToken(32),
+		created:   time.Now(),
+	}
+	a.challenges.SetWithTTL(mcUuid, ch, 1, challengeDuration)
+	return ch, nil
+}
+
+// RedeemChallenge redeems an open challenge for the auth.
+func (a *Auth) RedeemChallenge(mcUuid, challenge, token string) bool {
+	ch, ok := a.challenges.Get(mcUuid)
+	if !ok {
+		return false
+	}
+
+	ch.Attempts++
+	if ch.Attempts >= 5 {
+		return false
+	}
+
+	return true
 }

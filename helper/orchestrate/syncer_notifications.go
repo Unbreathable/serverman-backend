@@ -149,7 +149,7 @@ func (e *NotificationSyncer) syncPath(ctx context.Context, fullPath, relPath str
 	info, err := os.Stat(fullPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return e.uploader.Delete(ctx, objectId)
+			return e.uploader.Delete(objectId)
 		}
 		return err
 	}
@@ -157,7 +157,7 @@ func (e *NotificationSyncer) syncPath(ctx context.Context, fullPath, relPath str
 		return nil
 	}
 
-	return e.uploader.UploadFile(ctx, objectId, fullPath)
+	return e.uploader.UploadFile(objectId, fullPath)
 }
 
 func (e *NotificationSyncer) stopAllTimers() {
@@ -191,7 +191,12 @@ func (e *NotificationSyncer) Flush(ctx context.Context) error {
 	if len(files) == 0 {
 		return nil
 	}
-	return e.uploader.UploadFiles(ctx, files)
+	for _, out := range e.uploader.UploadFiles(files) {
+		if out.Error != nil {
+			return out.Error
+		}
+	}
+	return nil
 }
 
 // watchTree recursively adds root and all of its subdirectories to e.watcher.

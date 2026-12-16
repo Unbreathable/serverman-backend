@@ -18,6 +18,7 @@ func BuildMagicConfig() magic.Config {
 
 			port := ctx.ValuePort(8080)
 			ctx.WithEnvironment(mconfig.Environment{
+				"ENVIRONMENT":       mconfig.ValueStatic("dev"),
 				"MINIMUM_LOG_LEVEL": mconfig.ValueStatic("debug"),
 				"BACKEND_URL": mconfig.ValueWithBase([]mconfig.EnvironmentValue{port}, func(s []string) string {
 					return fmt.Sprintf("http://localhost:%s", s[0])

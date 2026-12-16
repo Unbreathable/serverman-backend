@@ -27,9 +27,7 @@ func TestBatcher_Do(t *testing.T) {
 			maxAmount: 5,
 			inputs:    []int{1, 2},
 			check: func(t *testing.T, out []BatchOutput[int], calls int32, _ time.Duration) {
-				require.Len(t, out, 1)
-				assert.NoError(t, out[0].Error)
-				assert.Equal(t, []int{1, 2}, out[0].Inputs)
+				assert.Empty(t, out)
 				assert.Equal(t, int32(1), calls)
 			},
 		},
@@ -39,9 +37,7 @@ func TestBatcher_Do(t *testing.T) {
 			maxAmount: 3,
 			inputs:    []int{1, 2, 3},
 			check: func(t *testing.T, out []BatchOutput[int], calls int32, elapsed time.Duration) {
-				require.Len(t, out, 1)
-				assert.NoError(t, out[0].Error)
-				assert.Equal(t, []int{1, 2, 3}, out[0].Inputs)
+				assert.Empty(t, out)
 				assert.Equal(t, int32(1), calls)
 				assert.Less(t, elapsed, time.Second)
 			},
@@ -96,7 +92,7 @@ func TestBatcher_Errors(t *testing.T) {
 		check     func(t *testing.T, out []BatchOutput[int])
 	}{
 		{
-			name:      "multi-batch split merges successes and separates failures",
+			name:      "multi-batch split returns only failed batches",
 			timeout:   30 * time.Millisecond,
 			maxAmount: 2,
 			inputs:    []int{1, 2, 3, 4, 5},
@@ -107,15 +103,9 @@ func TestBatcher_Errors(t *testing.T) {
 				return nil
 			},
 			check: func(t *testing.T, out []BatchOutput[int]) {
-				require.Len(t, out, 2)
-
-				// Successful batches ([1, 2] and [5]) are merged into the first BatchOutput
-				assert.NoError(t, out[0].Error)
-				assert.ElementsMatch(t, []int{1, 2, 5}, out[0].Inputs)
-
-				// Failed batch ([3, 4]) is returned separately
-				assert.ErrorIs(t, out[1].Error, errBoom)
-				assert.Equal(t, []int{3, 4}, out[1].Inputs)
+				require.Len(t, out, 1)
+				assert.ErrorIs(t, out[0].Error, errBoom)
+				assert.Equal(t, []int{3, 4}, out[0].Inputs)
 			},
 		},
 		{
@@ -163,9 +153,7 @@ func TestBatcher_ConcurrentDoCoalescing(t *testing.T) {
 	for i := range workers {
 		wg.Go(func() {
 			out := b.Do([]int{i})
-			require.Len(t, out, 1)
-			assert.NoError(t, out[0].Error)
-			assert.Equal(t, []int{i}, out[0].Inputs)
+			assert.Empty(t, out)
 		})
 	}
 	wg.Wait()
@@ -190,8 +178,7 @@ func TestBatcher_FlushAndConcurrentDo(t *testing.T) {
 	for i := range 15 {
 		wg.Go(func() {
 			out := b.Do([]int{i})
-			require.Len(t, out, 1)
-			assert.NoError(t, out[0].Error)
+			assert.Empty(t, out)
 		})
 	}
 

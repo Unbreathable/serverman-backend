@@ -2,7 +2,6 @@ package orchestrate
 
 import (
 	"bytes"
-	"context"
 	"encoding/hex"
 	"io"
 	"net/http"
@@ -97,13 +96,13 @@ func TestDownloader_BatchAndSingle(t *testing.T) {
 	dl := NewDownloader(baseURL, expectedToken, clientStore)
 	defer func() { require.NoError(t, dl.Close()) }()
 
-	err = dl.DownloadAll(context.Background(), []DownloadRequest{
-		{Key: "complete:virtual:c1", ExpectedHash: hashBytes(small1)},
-		{Key: "complete:virtual:c2", ExpectedHash: hashBytes(small2)},
-		{Key: "complete:virtual:c1", ExpectedHash: hashBytes(small1)}, // deduped
-		{Key: "complete:files:big.jar", ExpectedHash: hashBytes(large), Large: true},
+	outputs := dl.DownloadAll([]DownloadRequest{
+		{Key: "complete:virtual:c1", ExpectedHash: hashBytes(small1), Batch: true},
+		{Key: "complete:virtual:c2", ExpectedHash: hashBytes(small2), Batch: true},
+		{Key: "complete:virtual:c1", ExpectedHash: hashBytes(small1), Batch: true}, // deduped
+		{Key: "complete:files:big.jar", ExpectedHash: hashBytes(large), Batch: false},
 	})
-	require.NoError(t, err)
+	require.Empty(t, outputs)
 	require.Equal(t, int32(1), batchCalls.Load())
 	require.Equal(t, int32(1), getCalls.Load())
 

@@ -2,7 +2,6 @@ package orchestrate
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"io"
 	"net/http"
@@ -141,12 +140,10 @@ func TestUploader_BatchPutPatchDelete(t *testing.T) {
 	up := NewUploader(baseURL, expectedToken, clientStore, clientVM, 50*time.Millisecond)
 	defer func() { require.NoError(t, up.Close()) }()
 
-	ctx := context.Background()
-
 	// 1. Small pending chunk goes through batch_set and is promoted to complete
 	_, err = clientStore.Put(blockbucket.PendingBlobKey("virtual:chunk:0:0"), bytes.NewReader([]byte("chunk-0-0")))
 	require.NoError(t, err)
-	require.NoError(t, up.UploadPending(ctx, "virtual:chunk:0:0"))
+	require.NoError(t, up.UploadPending("virtual:chunk:0:0"))
 	require.Equal(t, int32(1), batchSetCalls.Load())
 
 	existsPending, err := clientStore.Exists(blockbucket.PendingBlobKey("virtual:chunk:0:0"))
@@ -159,7 +156,7 @@ func TestUploader_BatchPutPatchDelete(t *testing.T) {
 	// Uploading identical pending chunk is a no-op
 	_, err = clientStore.Put(blockbucket.PendingBlobKey("virtual:chunk:0:0"), bytes.NewReader([]byte("chunk-0-0")))
 	require.NoError(t, err)
-	require.NoError(t, up.UploadPending(ctx, "virtual:chunk:0:0"))
+	require.NoError(t, up.UploadPending("virtual:chunk:0:0"))
 	require.Equal(t, int32(1), batchSetCalls.Load())
 
 	// 2. Large file initial upload uses PUT, then small edit uses PATCH
@@ -169,13 +166,13 @@ func TestUploader_BatchPutPatchDelete(t *testing.T) {
 
 	filePath := filepath.Join(t.TempDir(), "mod.jar")
 	require.NoError(t, os.WriteFile(filePath, largeData, 0o644))
-	require.NoError(t, up.UploadFile(ctx, "files:mods/mod.jar", filePath))
+	require.NoError(t, up.UploadFile("files:mods/mod.jar", filePath))
 	require.Equal(t, int32(1), putCalls.Load())
 
 	updatedData := append([]byte(nil), largeData...)
 	copy(updatedData[1000:1512], bytes.Repeat([]byte{0x7f}, 512))
 	require.NoError(t, os.WriteFile(filePath, updatedData, 0o644))
-	require.NoError(t, up.UploadFile(ctx, "files:mods/mod.jar", filePath))
+	require.NoError(t, up.UploadFile("files:mods/mod.jar", filePath))
 	require.Equal(t, int32(1), patchCalls.Load())
 
 	// Verify server storage has exact updated bytes
@@ -187,7 +184,7 @@ func TestUploader_BatchPutPatchDelete(t *testing.T) {
 	require.Equal(t, updatedData, got)
 
 	// 3. Delete removes from server & client
-	require.NoError(t, up.Delete(ctx, "files:mods/mod.jar"))
+	require.NoError(t, up.Delete("files:mods/mod.jar"))
 	require.Equal(t, int32(1), deleteCalls.Load())
 	exists, err := serverStore.Exists(blockbucket.CompleteBlobKey("files:mods/mod.jar"))
 	require.NoError(t, err)

@@ -3,10 +3,16 @@ package util
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"os"
 
 	"github.com/labstack/echo/v4"
 	"github.com/tinylib/msgp/msgp"
 )
+
+// IsDev checks if we're in the dev enviromnet
+func IsDev() bool {
+	return os.Getenv("ENVIRONMENT") == "dev"
+}
 
 // RandomToken returns a cryptographically random URL-safe token of the given length.
 func RandomToken(length int) string {

@@ -40,7 +40,7 @@ func (o *Orchestrate) Sync(ctx context.Context) error {
 		reqs = append(reqs, DownloadRequest{
 			Key:          v.BlobKey(),
 			ExpectedHash: expectedHash,
-			Large:        v.Size > downloadLargeThreshold,
+			Batch:        v.Size <= downloadLargeThreshold,
 		})
 	}
 
@@ -54,8 +54,8 @@ func (o *Orchestrate) Sync(ctx context.Context) error {
 	}
 
 	if err := func() error {
-		if err := o.downloader.DownloadAll(ctx, reqs); err != nil {
-			return fmt.Errorf("downloading: %w", err)
+		if outputs := o.downloader.DownloadAll(reqs); len(outputs) > 0 {
+			return fmt.Errorf("downloading: %w", outputs[0].Error)
 		}
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("sync canceled: %w", err)

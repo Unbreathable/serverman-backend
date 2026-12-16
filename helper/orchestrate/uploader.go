@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"net/http"
 	"net/url"
@@ -24,12 +23,14 @@ import (
 const (
 	uploadWorkers        = 4
 	uploadBatchWindow    = 50 * time.Millisecond
-	uploadLargeThreshold = 256 << 10 // 256 KiB
+	uploadLargeThreshold = 1024 << 10 // 1 MB
 )
 
 // Uploader sends local file and pending-blob changes to the server using a 4-worker BatchPool.
 // Small items are staged under pending:<objectId> and coalesced into POST /batch_set; large files
 // diff via PATCH (falling back to PUT if the diff exceeds 80% of file size); deletes use DELETE /*.
+//
+// We don't accept a context into any of the methods in this Uploader, because cancelling individual requests is really difficult in this architecture. You can cancel everything or Flush everything, but not individual requests.
 type Uploader struct {
 	baseURL *url.URL
 	token   string
@@ -41,8 +42,6 @@ type Uploader struct {
 	batcher  *util.Batcher[blockbucket.ObjectId]
 	jobPool  *util.JobPool
 	lockPool *util.LockPool[blockbucket.ObjectId]
-
-	objectLocks [256]sync.Mutex
 }
 
 // NewUploader creates an Uploader targeting baseURL (e.g. http://host/servers/<id>/objects).
@@ -61,22 +60,21 @@ func NewUploader(baseURL *url.URL, token string, store blockbucket.Storage, vm *
 	}
 
 	// Setup batcher and pool for the jobs and batching of small requests
-	u.batcher = util.NewBatcher(batchWindow, int(blockbucket.MaxBatchKeys), u.processBatch)
+	u.batcher = util.NewBatcher(batchWindow, int(blockbucket.MaxBatchKeys), func(ctx context.Context, ids []blockbucket.ObjectId) error {
+		return u.jobPool.Do(ctx, func(ctx context.Context) error {
+			return u.batchSet(ctx, ids)
+		})
+	})
 	u.jobPool = util.NewJobPool(uploadWorkers)
 	u.lockPool = util.NewLockPool[blockbucket.ObjectId](256)
 
 	return u
 }
 
-func (u *Uploader) processBatch(ctx context.Context, items []blockbucket.ObjectId) error {
-	// TODO: Go implement (only for small anyway)
-	return nil
-}
-
 // UploadFile uploads a file from filePath (typically a snapshot in tmp/) for objectId.
 //
 // Returns nil immediately if the file's hash matches the latest version in vm.
-func (u *Uploader) UploadFile(ctx context.Context, objectId blockbucket.ObjectId, filePath string) error {
+func (u *Uploader) UploadFile(objectId blockbucket.ObjectId, filePath string) error {
 	unlock := u.lockPool.Lock(objectId)
 	defer unlock()
 
@@ -96,9 +94,170 @@ func (u *Uploader) UploadFile(ctx context.Context, objectId blockbucket.ObjectId
 		return u.batcher.DoOne(objectId)
 	}
 
-	return u.jobPool.Do(ctx, func(ctx context.Context) error {
+	return u.jobPool.Do(context.Background(), func(ctx context.Context) error {
 		return u.uploadLargeFileLocked(ctx, objectId, hash, filePath, size)
 	})
+}
+
+// FileUpload pairs an objectId with its on-disk path for immediate batched uploads.
+type FileUpload struct {
+	ObjectId blockbucket.ObjectId
+	FilePath string
+}
+
+// UploadFiles uploads multiple files immediately via SubmitAll (bypassing the coalescing window).
+//
+// Files that no longer exist on disk are deleted on the server.
+func (u *Uploader) UploadFiles(files []FileUpload) []util.BatchOutput[blockbucket.ObjectId] {
+
+	// Lock the entire operation
+	ids := make([]blockbucket.ObjectId, len(files))
+	for i, id := range files {
+		ids[i] = id.ObjectId
+	}
+	unlock := u.lockPool.LockAll(ids...)
+	defer unlock()
+
+	outputs := []util.BatchOutput[blockbucket.ObjectId]{}
+
+	// Handlers and there corresponding object ids
+	handlerIds := make([]blockbucket.ObjectId, 0, len(files))
+	handlers := make([]func(ctx context.Context) error, 0, len(files))
+
+	small := make([]blockbucket.ObjectId, 0, len(files))
+	for _, f := range files {
+		info, err := os.Stat(f.FilePath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				handlerIds = append(handlerIds, f.ObjectId)
+				handlers = append(handlers, func(ctx context.Context) error {
+					return u.deleteLocked(ctx, f.ObjectId)
+				})
+				continue
+			}
+			outputs = append(outputs, util.BatchOutput[blockbucket.ObjectId]{
+				Inputs: []blockbucket.ObjectId{f.ObjectId},
+				Error:  fmt.Errorf("stat %s: %w", f.FilePath, err),
+			})
+			continue
+		}
+		if info.IsDir() {
+			continue
+		}
+
+		hash, size, err := hashFile(f.FilePath)
+		if err != nil {
+			outputs = append(outputs, util.BatchOutput[blockbucket.ObjectId]{
+				Inputs: []blockbucket.ObjectId{f.ObjectId},
+				Error:  fmt.Errorf("hash %s: %w", f.FilePath, err),
+			})
+			continue
+		}
+		if obj, err := u.vm.GetObject(f.ObjectId); err == nil && obj.Hash == hash {
+			continue
+		}
+
+		if size <= uploadLargeThreshold {
+			if err := u.putFileToStore(blockbucket.PendingBlobKey(f.ObjectId), f.FilePath); err != nil {
+				outputs = append(outputs, util.BatchOutput[blockbucket.ObjectId]{
+					Inputs: []blockbucket.ObjectId{f.ObjectId},
+					Error:  fmt.Errorf("write file to pending %s: %w", f.FilePath, err),
+				})
+				continue
+			}
+			small = append(small, f.ObjectId)
+		} else {
+			handlerIds = append(handlerIds, f.ObjectId)
+			handlers = append(handlers, func(ctx context.Context) error {
+				return u.uploadLargeFileLocked(ctx, f.ObjectId, hash, f.FilePath, size)
+			})
+		}
+	}
+
+	g := sync.WaitGroup{}
+
+	// If there are handlers, call them
+	var handlerOutputs []util.BatchOutput[blockbucket.ObjectId]
+	if len(handlers) > 0 {
+		g.Go(func() {
+			errs := u.jobPool.DoAll(context.Background(), handlers)
+			for i, err := range errs {
+				if err != nil {
+					handlerOutputs = append(handlerOutputs, util.BatchOutput[blockbucket.ObjectId]{
+						Inputs: []blockbucket.ObjectId{handlerIds[i]},
+						Error:  err,
+					})
+				}
+			}
+		})
+	}
+
+	// If there are small files, call the batcher
+	var smallOutputs []util.BatchOutput[blockbucket.ObjectId]
+	if len(small) > 0 {
+		g.Go(func() {
+			smallOutputs = u.batcher.Do(small)
+		})
+	}
+
+	// Collect errors after everything ran
+	g.Wait()
+	outputs = append(outputs, handlerOutputs...)
+	outputs = append(outputs, smallOutputs...)
+
+	return outputs
+}
+
+// UploadPending uploads an object already staged in local storage at blockbucket.PendingBlobKey(objectId).
+//
+// Once confirmed by the server, it is promoted to CompleteBlobKey(objectId), removed from pending, and imported into vm.
+func (u *Uploader) UploadPending(objectId blockbucket.ObjectId) error {
+	pendingKey := blockbucket.PendingBlobKey(objectId)
+	r, err := u.store.Get(pendingKey)
+	if err != nil {
+		return fmt.Errorf("get pending %s: %w", objectId, err)
+	}
+	size := r.Size()
+	hasher := xxh3.New()
+	_, copyErr := io.Copy(hasher, r)
+	_ = r.Close()
+	if copyErr != nil {
+		return fmt.Errorf("hash pending %s: %w", objectId, copyErr)
+	}
+	hash := blockbucket.HashFromHasher(hasher)
+
+	if obj, err := u.vm.GetObject(objectId); err == nil && obj.Hash == hash {
+		_ = u.store.Delete(pendingKey)
+		return nil
+	}
+
+	if size <= uploadLargeThreshold {
+		return u.batcher.DoOne(objectId)
+	}
+
+	return u.jobPool.Do(context.Background(), func(ctx context.Context) error {
+		return u.uploadLargePendingLocked(ctx, objectId, hash)
+	})
+}
+
+// Delete deletes objectId on the server, removes its local blobs, and imports the delete version.
+func (u *Uploader) Delete(objectId blockbucket.ObjectId) error {
+	return u.jobPool.Do(context.Background(), func(ctx context.Context) error {
+		return u.deleteLocked(ctx, objectId)
+	})
+}
+
+// Flush immediately flushes any coalesced batch and waits for all in-flight uploads to finish.
+func (u *Uploader) Flush(ctx context.Context) {
+	u.batcher.Flush()
+	u.jobPool.Flush()
+}
+
+// Close stops the worker pool and closes the HTTP client.
+func (u *Uploader) Close() error {
+	u.batcher.Close()
+	u.jobPool.Close()
+	return u.client.Close()
 }
 
 func (u *Uploader) uploadLargeFileLocked(ctx context.Context, id blockbucket.ObjectId, hash, path string, size int64) error {
@@ -137,156 +296,6 @@ func (u *Uploader) uploadLargeFileLocked(ctx context.Context, id blockbucket.Obj
 	return u.vm.Import(v)
 }
 
-// FileUpload pairs an objectId with its on-disk path for immediate batched uploads.
-type FileUpload struct {
-	ObjectId blockbucket.ObjectId
-	FilePath string
-}
-
-// UploadFiles uploads multiple files immediately via SubmitAll (bypassing the coalescing window).
-//
-// Files that no longer exist on disk are deleted on the server.
-func (u *Uploader) UploadFiles(ctx context.Context, files []FileUpload) error {
-
-	// Lock the entire operation
-	ids := make([]blockbucket.ObjectId, len(files))
-	for i, id := range files {
-		ids[i] = id.ObjectId
-	}
-	unlock := u.lockPool.LockAll(ids...)
-	defer unlock()
-
-	small := make([]blockbucket.ObjectId, 0, len(files))
-	for _, f := range files {
-		info, err := os.Stat(f.FilePath)
-		if err != nil {
-			if os.IsNotExist(err) {
-				items = append(items, batchedUploadItem{kind: uploadDelete, objectId: f.ObjectId})
-				continue
-			}
-			return err
-		}
-		if info.IsDir() {
-			continue
-		}
-
-		hash, size, err := hashFile(f.FilePath)
-		if err != nil {
-			return fmt.Errorf("hash %s: %w", f.FilePath, err)
-		}
-		if obj, err := u.vm.GetObject(f.ObjectId); err == nil && obj.Hash == hash {
-			continue
-		}
-
-		if size <= uploadLargeThreshold {
-			if err := u.putFileToStore(blockbucket.PendingBlobKey(f.ObjectId), f.FilePath); err != nil {
-				return err
-			}
-			small = append(small, batchedUploadItem{
-				objectId: f.ObjectId,
-				size:     size,
-			})
-		} else {
-			items = append(items, batchedUploadItem{
-				kind:     uploadLargeFile,
-				objectId: f.ObjectId,
-				filePath: f.FilePath,
-				hash:     hash,
-				size:     size,
-			})
-		}
-	}
-
-	return u.pool.SubmitAll(ctx, items, func(item batchedUploadItem) bool {
-		return item.kind != uploadBatchPending
-	})
-}
-
-// UploadPending uploads an object already staged in local storage at blockbucket.PendingBlobKey(objectId).
-//
-// Once confirmed by the server, it is promoted to CompleteBlobKey(objectId), removed from pending, and imported into vm.
-func (u *Uploader) UploadPending(ctx context.Context, objectId blockbucket.ObjectId) error {
-	pendingKey := blockbucket.PendingBlobKey(objectId)
-	r, err := u.store.Get(pendingKey)
-	if err != nil {
-		return fmt.Errorf("get pending %s: %w", objectId, err)
-	}
-	size := r.Size()
-	hasher := xxh3.New()
-	_, copyErr := io.Copy(hasher, r)
-	_ = r.Close()
-	if copyErr != nil {
-		return fmt.Errorf("hash pending %s: %w", objectId, copyErr)
-	}
-	hash := blockbucket.HashFromHasher(hasher)
-
-	if obj, err := u.vm.GetObject(objectId); err == nil && obj.Hash == hash {
-		_ = u.store.Delete(pendingKey)
-		return nil
-	}
-
-	if size <= uploadLargeThreshold {
-		return u.pool.Submit(ctx, batchedUploadItem{
-			kind:     uploadBatchPending,
-			objectId: objectId,
-			hash:     hash,
-			size:     size,
-		}, false)
-	}
-
-	return u.pool.Submit(ctx, batchedUploadItem{
-		kind:     uploadLargePending,
-		objectId: objectId,
-		hash:     hash,
-		size:     size,
-	}, true)
-}
-
-// Delete deletes objectId on the server, removes its local blobs, and imports the delete version.
-func (u *Uploader) Delete(ctx context.Context, objectId blockbucket.ObjectId) error {
-	return u.pool.Submit(ctx, batchedUploadItem{
-		kind:     uploadDelete,
-		objectId: objectId,
-	}, true)
-}
-
-// Flush immediately flushes any coalesced batch and waits for all in-flight uploads to finish.
-func (u *Uploader) Flush(ctx context.Context) error {
-	return u.pool.Flush(ctx)
-}
-
-// Close stops the worker pool and closes the HTTP client.
-func (u *Uploader) Close() error {
-	u.pool.Close()
-	return u.client.Close()
-}
-
-func (u *Uploader) lockObject(objectId blockbucket.ObjectId) func() {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(objectId))
-	mu := &u.objectLocks[h.Sum32()%uint32(len(u.objectLocks))]
-	mu.Lock()
-	return mu.Unlock
-}
-
-func (u *Uploader) uploadLargePendingLocked(ctx context.Context, item batchedUploadItem) error {
-	pendingKey := blockbucket.PendingBlobKey(item.objectId)
-	r, err := u.store.Get(pendingKey)
-	if err != nil {
-		return fmt.Errorf("get pending %s: %w", item.objectId, err)
-	}
-	defer r.Close()
-
-	v, err := u.sendObject(ctx, http.MethodPut, item.objectId, r, item.hash)
-	if err != nil {
-		return err
-	}
-	if err := u.promotePending(item.objectId, v.Hash); err != nil {
-		return err
-	}
-	return u.vm.Import(v)
-}
-
 func (u *Uploader) deleteLocked(ctx context.Context, objectId blockbucket.ObjectId) error {
 	resp, err := u.client.R().
 		SetContext(ctx).
@@ -313,17 +322,33 @@ func (u *Uploader) deleteLocked(ctx context.Context, objectId blockbucket.Object
 	return u.vm.Import(v)
 }
 
-func (u *Uploader) runBatch(ctx context.Context, items []batchedUploadItem) []error {
-	errs := make([]error, len(items))
+func (u *Uploader) uploadLargePendingLocked(ctx context.Context, objectId blockbucket.ObjectId, hash string) error {
+	pendingKey := blockbucket.PendingBlobKey(objectId)
+	r, err := u.store.Get(pendingKey)
+	if err != nil {
+		return fmt.Errorf("get pending %s: %w", objectId, err)
+	}
+	defer r.Close()
 
+	v, err := u.sendObject(ctx, http.MethodPut, objectId, r, hash)
+	if err != nil {
+		return err
+	}
+	if err := u.promotePending(objectId, v.Hash); err != nil {
+		return err
+	}
+	return u.vm.Import(v)
+}
+
+func (u *Uploader) batchSet(ctx context.Context, items []blockbucket.ObjectId) error {
 	objectIds := make([]blockbucket.ObjectId, 0, len(items))
 	seen := make(map[blockbucket.ObjectId]struct{}, len(items))
-	for _, item := range items {
-		if _, ok := seen[item.objectId]; ok {
+	for _, id := range items {
+		if _, ok := seen[id]; ok {
 			continue
 		}
-		seen[item.objectId] = struct{}{}
-		objectIds = append(objectIds, item.objectId)
+		seen[id] = struct{}{}
+		objectIds = append(objectIds, id)
 	}
 
 	pr, pw := io.Pipe()
@@ -339,36 +364,28 @@ func (u *Uploader) runBatch(ctx context.Context, items []batchedUploadItem) []er
 		Post(u.baseURL.JoinPath("batch_set").String())
 	_ = pr.Close()
 	if err != nil {
-		fillErrors(errs, fmt.Errorf("batch_set: %w", err))
-		return errs
+		return fmt.Errorf("batch_set: %w", err)
 	}
 	if resp.StatusCode() < http.StatusOK || resp.StatusCode() >= http.StatusMultipleChoices {
-		fillErrors(errs, fmt.Errorf("batch_set: unexpected status %s", resp.Status()))
-		return errs
+		return fmt.Errorf("batch_set: unexpected status %s", resp.Status())
 	}
 
 	var batchResp blockbucket.BatchSetResponse
 	if _, err := batchResp.UnmarshalMsg(resp.Bytes()); err != nil {
-		fillErrors(errs, fmt.Errorf("unmarshal batch_set response: %w", err))
-		return errs
+		return fmt.Errorf("unmarshal batch_set response: %w", err)
 	}
 
 	for _, v := range batchResp.Versions {
-		unlock := u.lockObject(v.ObjectId)
-		err := u.promotePending(v.ObjectId, v.Hash)
-		unlock()
-		if err != nil {
-			fillErrors(errs, err)
-			return errs
+		if err := u.promotePending(v.ObjectId, v.Hash); err != nil {
+			return err
 		}
 	}
 	if len(batchResp.Versions) > 0 {
 		if err := u.vm.Import(batchResp.Versions...); err != nil {
-			fillErrors(errs, fmt.Errorf("import batch_set versions: %w", err))
-			return errs
+			return fmt.Errorf("import batch_set versions: %w", err)
 		}
 	}
-	return errs
+	return nil
 }
 
 // streamPendingAsComplete streams pending:<objectId> blobs framed under complete:<objectId>
