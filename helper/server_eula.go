@@ -4,7 +4,7 @@ import "context"
 
 func stateEula(ctx context.Context, d *data, _ ServerState, i input) (ServerState, error) {
 	if d.orchestrate.IsEULAAccepted() {
-		return StateStarted, nil
+		return StateStarting, nil
 	}
 
 	switch i.Action {
