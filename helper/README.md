@@ -2,16 +2,16 @@
 
 ## 動かすために
 
-### 必要なもの
+1. `backend`を実行 (../backend), `go run .`でできる（Dockerは必要）
+2. ここに`go run . -id <server_id> -url http://<server address>`でHelperを実行
+3. こういうメッセージが出るはず：
 
-- Go 1.27.4以降
-- Java 25
+```sh
+5:04PM INF helper > control socket listening path=<some-path>.sock
+```
 
-### 指示
-
-1. `chunk-intercept-mod`をビルド（Gradle)
-2. `serverman-chunks.jar`の名でここのフォルダにいれる。
-3. `go run . -id <server_id> -url http://<server address>`を実行
+4. このpathの部分をコッピー (`<some-path>.sock`のところ)
+5. 何かのツールでそのUnixSocketとつながって、`{"state": "available"}`が出たら、`host`でサーバーをスタートできる
 
 ## TODO
 
