@@ -39,16 +39,19 @@ type ChunkSyncer struct {
 	downloader *Downloader
 	uploader   *Uploader
 
+	onError  func(error)
 	uploadWg sync.WaitGroup
 }
 
 // Start implements [Syncer].
-func (e *ChunkSyncer) Start(ctx context.Context) (<-chan error, error) {
+func (e *ChunkSyncer) Start(ctx context.Context, onError func(error)) error {
+	e.onError = onError
+
 	sockPath := filepath.Join(e.serverDir, "chunks.sock")
 	_ = os.Remove(sockPath)
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	stopClose := context.AfterFunc(ctx, func() { _ = ln.Close() })
@@ -74,7 +77,7 @@ func (e *ChunkSyncer) Start(ctx context.Context) (<-chan error, error) {
 		}
 	}()
 
-	return errChan, nil
+	return nil
 }
 
 // Flush implements [Syncer]. It flushes the uploader's batch window so pending

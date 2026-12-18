@@ -2,11 +2,14 @@ package orchestrate
 
 import "context"
 
+// How often the syncers should attempt to re-upload
+const syncMaxUploadRetries = 3
+
 type Syncer interface {
 	// Start sets up monitoring and leaves the background worker running until ctx is canceled.
-	// Returns an error if startup fails; otherwise returns a channel that receives a fatal
-	// runtime error (or closes cleanly when ctx is canceled).
-	Start(ctx context.Context) (<-chan error, error)
+	//
+	// If there is a fatal error in the syncer after a maximum of syncUploadRetries retries, onError should be called.
+	Start(ctx context.Context, onError func(error)) error
 
 	// Flush immediately submits any pending/debounced changes to the uploader.
 	Flush(ctx context.Context) error

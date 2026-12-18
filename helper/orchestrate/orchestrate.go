@@ -50,12 +50,13 @@ type Orchestrate struct {
 	syncers    []Syncer
 	syncCtx    context.Context
 	syncCancel context.CancelFunc
-	syncErr    chan error
 
+	errorOnce sync.Once
+	onError   func(error)
 	closeOnce sync.Once
 }
 
-func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, token string, conn *connector.FileStreamConnector) (*Orchestrate, error) {
+func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, token string, conn *connector.FileStreamConnector, onError func(error)) (*Orchestrate, error) {
 	if err := os.MkdirAll(serverDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create server dir: %w", err)
 	}
@@ -94,6 +95,7 @@ func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, 
 		downloader: NewDownloader(objURL, token, storage),
 		uploader:   NewUploader(objURL, token, storage, vm, time.Minute),
 		lock:       fileLock,
+		onError:    onError,
 	}, nil
 }
 

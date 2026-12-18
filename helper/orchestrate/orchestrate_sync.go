@@ -198,24 +198,18 @@ func (o *Orchestrate) initSyncers() error {
 		},
 	}
 	o.syncCtx, o.syncCancel = context.WithCancel(o.ctx)
-	o.syncErr = make(chan error, len(o.syncers))
 
 	for _, s := range o.syncers {
-		errCh, err := s.Start(o.syncCtx)
-		if err != nil {
+		if err := s.Start(o.syncCtx, func(err error) {
+			o.errorOnce.Do(func() {
+				o.syncCancel()
+				if o.onError != nil {
+					o.onError(err)
+				}
+			})
+		}); err != nil {
 			o.syncCancel()
 			return fmt.Errorf("start syncer: %w", err)
-		}
-		if errCh != nil {
-			// This goroutine make sure we combine all of the errors into one error channel
-			go func(ch <-chan error) {
-				if err := <-ch; err != nil {
-					select {
-					case o.syncErr <- err:
-					default:
-					}
-				}
-			}(errCh)
 		}
 	}
 	return nil

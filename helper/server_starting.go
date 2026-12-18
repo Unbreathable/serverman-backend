@@ -20,7 +20,6 @@ func stateStarting(ctx context.Context, d *data, emit func(input)) (ServerState,
 		return StateError, err
 	}
 	if err := d.orchestrate.StartServer(ctx, func(err error) {
-		log.Warn("minecraft server exited unexpectedly", "err", err)
 		emit(input{Event: EventServerExited})
 	}); err != nil {
 		log.Error("couldn't start server", "err", err)

@@ -23,7 +23,10 @@ func stateSync(ctx context.Context, d *data, emit func(input)) (ServerState, err
 		return StateSync, ctx.Err()
 	}
 
-	orch, err := orchestrate.NewOrchestrate(d.ctx, d.url, d.serverId, d.serverDir, d.token, d.server)
+	orch, err := orchestrate.NewOrchestrate(d.ctx, d.url, d.serverId, d.serverDir, d.token, d.server, func(err error) {
+		log.Error("orchestrate exited unexpectedly", "err", err)
+		emit(input{Event: EventOrchestrateFatalError})
+	})
 	if err != nil {
 		return StateError, fmt.Errorf("init orchestrate: %w", err)
 	}

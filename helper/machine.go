@@ -72,12 +72,13 @@ const (
 type Event string
 
 const (
-	EventExpired        Event = "expired"
-	EventDisconnected   Event = "disconnected"
-	EventReconnected    Event = "reconnected"
-	EventServerReady    Event = "server_ready"
-	EventConnectionLost Event = "connection_lost"
-	EventServerExited   Event = "server_exited"
+	EventExpired               Event = "expired"
+	EventDisconnected          Event = "disconnected"
+	EventReconnected           Event = "reconnected"
+	EventServerReady           Event = "server_ready"
+	EventConnectionLost        Event = "connection_lost"
+	EventOrchestrateFatalError Event = "orchestrate_fatal_error"
+	EventServerExited          Event = "server_exited"
 )
 
 type trigger interface{ isTrigger() }
@@ -210,26 +211,26 @@ func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverD
 		)).
 		State(StateError, stateError, nil).
 		State(StateSync, stateSync, transitions(StateSync,
-			when(EventConnectionLost, ActionStop).to(StateError),
+			when(EventConnectionLost, EventOrchestrateFatalError, ActionStop).to(StateError),
 			when(EventExpired).to(StateAvailable),
 		)).
 		State(StateStarting, stateStarting, transitions(StateStarting,
-			when(EventConnectionLost, ActionStop).to(StateError),
+			when(EventConnectionLost, EventServerExited, EventOrchestrateFatalError, ActionStop).to(StateError),
 			when(EventExpired).to(StateAvailable),
 		)).
 		State(StateStarted, nil, transitions(StateStarted,
 			when(EventConnectionLost).to(StateConnectionLost),
-			when(ActionStop, EventServerExited, EventExpired).to(StateStopping),
+			when(ActionStop, EventServerExited, EventOrchestrateFatalError, EventExpired).to(StateStopping),
 		)).
 		State(StateConnectionLost, stateConnectionLost, transitions(StateConnectionLost,
-			when(ActionStop).to(StateError),
+			when(ActionStop, EventOrchestrateFatalError, EventServerExited).to(StateError),
 		)).
 		State(StateStopping, stateStopping, transitions(StateStopping,
-			when(ActionStop).to(StateError),
+			when(ActionStop, EventOrchestrateFatalError).to(StateError),
 		)).
 		State(StateEula, stateEula, transitions(StateEula,
 			when(ActionAccept).to(StateStarting),
-			when(ActionStop, EventConnectionLost).to(StateError),
+			when(ActionStop, EventConnectionLost, EventOrchestrateFatalError).to(StateError),
 			when(EventExpired).to(StateAvailable),
 		))
 	if onChange != nil {
