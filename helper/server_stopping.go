@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func stateStopping(ctx context.Context, d *data, _ ServerState, i input) (ServerState, error) {
+func stateStopping(ctx context.Context, d *data, _ func(input)) (ServerState, error) {
 	if err := d.orchestrate.StopServer(); err != nil {
 		return StateError, err
 	}

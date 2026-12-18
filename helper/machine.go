@@ -68,41 +68,77 @@ const (
 	ActionRetry  Action = "retry"
 )
 
+// Events that are emitted inside of the application
+type Event string
+
+const (
+	EventExpired        Event = "expired"
+	EventDisconnected   Event = "disconnected"
+	EventReconnected    Event = "reconnected"
+	EventServerReady    Event = "server_ready"
+	EventConnectionLost Event = "connection_lost"
+	EventServerExited   Event = "server_exited"
+)
+
+type trigger interface{ isTrigger() }
+
+func (Action) isTrigger() {}
+func (Event) isTrigger()  {}
+
 type input struct {
 	Action Action
+	Event  Event
+}
+
+type transitionRule struct {
+	triggers []trigger
+	target   ServerState
+}
+
+func when(triggers ...trigger) transitionRule {
+	return transitionRule{triggers: triggers}
+}
+
+func (r transitionRule) to(target ServerState) transitionRule {
+	r.target = target
+	return r
+}
+
+func transitions(current ServerState, rules ...transitionRule) state.TransitionFunc[ServerState, input] {
+	m := make(map[trigger]ServerState)
+	for _, rule := range rules {
+		for _, t := range rule.triggers {
+			m[t] = rule.target
+		}
+	}
+	return func(in input) ServerState {
+		var key trigger
+		if in.Action != "" {
+			key = in.Action
+		} else if in.Event != "" {
+			key = in.Event
+		} else {
+			return current
+		}
+		if next, ok := m[key]; ok {
+			return next
+		}
+		return current
+	}
+}
+
+// For states that only need to call cleanup
+func createCleanup(state ServerState) state.ExecuteFunc[ServerState, input, *data] {
+	return func(ctx context.Context, data *data, emit func(input)) (ServerState, error) {
+		data.cleanupSession()
+		return state, nil
+	}
 }
 
 // StateEvent is pushed as JSON lines over the control socket whenever the state changes.
 type StateEvent struct {
 	State ServerState `json:"state"`
 	Error string      `json:"error,omitempty"`
-}
-
-// isAutoState reports whether s should immediately run its handler when transitioned into.
-// Resting states (like StateStarted, StateError, or an idle state) wait for user commands or events.
-func isAutoState(s ServerState) bool {
-	switch s {
-	case StateChecking, StateSync, StateStarting, StateBridging, StateStopping, StateConnectionLost:
-		return true
-	default:
-		return false
-	}
-}
-
-// stepUntilResting sends in to m and keeps advancing through auto states until
-// m lands on a resting state, returns an error, or ctx is canceled.
-func stepUntilResting(ctx context.Context, m *state.Machine[ServerState, input, *data], in input) (ServerState, error) {
-	next, err := m.Send(ctx, in)
-	if err != nil {
-		return next, err
-	}
-	for isAutoState(next) {
-		next, err = m.Send(ctx, input{})
-		if err != nil {
-			return next, err
-		}
-	}
-	return next, nil
 }
 
 type data struct {
@@ -155,17 +191,47 @@ func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverD
 
 	// Actually create the state machine with all of the state and their functions
 	builder := state.NewBuilder[ServerState, input](StateChecking, d).
-		State(StateChecking, stateChecking).
-		State(StateAvailable, stateAvailable).
-		State(StateHosted, stateHosted).
-		State(StateWaiting, stateWaiting).
-		State(StateError, stateError).
-		State(StateSync, stateSync).
-		State(StateStarting, stateStarting).
-		State(StateStarted, stateStarted).
-		State(StateConnectionLost, stateConnectionLost).
-		State(StateStopping, stateStopping).
-		State(StateEula, stateEula)
+		State(StateChecking, stateChecking, transitions(StateChecking,
+			when(EventConnectionLost).to(StateError),
+		)).
+		State(StateAvailable, createCleanup(StateAvailable), transitions(StateAvailable,
+			when(EventConnectionLost, ActionStop).to(StateError),
+			when(ActionHost).to(StateSync),
+		)).
+		State(StateHosted, createCleanup(StateHosted), transitions(StateHosted,
+			when(EventConnectionLost, ActionStop).to(StateError),
+			when(ActionJoin).to(StateBridging),
+			when(EventExpired).to(StateAvailable),
+		)).
+		State(StateWaiting, createCleanup(StateWaiting), transitions(StateWaiting,
+			when(EventConnectionLost, ActionStop).to(StateError),
+			when(EventServerReady).to(StateHosted),
+			when(EventExpired).to(StateAvailable),
+		)).
+		State(StateError, stateError, nil).
+		State(StateSync, stateSync, transitions(StateSync,
+			when(EventConnectionLost, ActionStop).to(StateError),
+			when(EventExpired).to(StateAvailable),
+		)).
+		State(StateStarting, stateStarting, transitions(StateStarting,
+			when(EventConnectionLost, ActionStop).to(StateError),
+			when(EventExpired).to(StateAvailable),
+		)).
+		State(StateStarted, nil, transitions(StateStarted,
+			when(EventConnectionLost).to(StateConnectionLost),
+			when(ActionStop, EventServerExited, EventExpired).to(StateStopping),
+		)).
+		State(StateConnectionLost, stateConnectionLost, transitions(StateConnectionLost,
+			when(ActionStop).to(StateError),
+		)).
+		State(StateStopping, stateStopping, transitions(StateStopping,
+			when(ActionStop).to(StateError),
+		)).
+		State(StateEula, stateEula, transitions(StateEula,
+			when(ActionAccept).to(StateStarting),
+			when(ActionStop, EventConnectionLost).to(StateError),
+			when(EventExpired).to(StateAvailable),
+		))
 	if onChange != nil {
 		builder.OnChange(func(next ServerState, err error) {
 			ev := StateEvent{State: next}
@@ -181,7 +247,7 @@ func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverD
 }
 
 // This is the error state. It shuts down the state machine as well as cleaning up any left-over stuff.
-func stateError(_ context.Context, d *data, _ ServerState, _ input) (ServerState, error) {
+func stateError(_ context.Context, d *data, emit func(input)) (ServerState, error) {
 	d.cleanup()
 	d.cancel()
 	return StateError, nil

@@ -13,7 +13,7 @@ const (
 
 // stateConnectionLost keeps the Minecraft server running while attempting to reconnect
 // within the backend's 30-second grace window using the existing lock token.
-func stateConnectionLost(ctx context.Context, d *data, _ ServerState, _ input) (ServerState, error) {
+func stateConnectionLost(ctx context.Context, d *data, emit func(input)) (ServerState, error) {
 	deadline := time.NewTimer(reconnectWindow)
 	defer deadline.Stop()
 
@@ -24,7 +24,7 @@ func stateConnectionLost(ctx context.Context, d *data, _ ServerState, _ input) (
 		attemptCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 
-		srv, done, ev, err := connectFilestream(attemptCtx, d, d.token)
+		srv, done, ev, err := connectFilestream(attemptCtx, d, d.token, emit)
 		if err != nil {
 			log.Warn("reconnect attempt failed", "err", err)
 			return "", false

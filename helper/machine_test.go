@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Unbreathable/serverman-backend/helper/state"
 	"github.com/stretchr/testify/require"
 )
 
@@ -19,24 +18,28 @@ func TestMachine_CheckingErrorWindsDown(t *testing.T) {
 	u, err := url.Parse("ws://127.0.0.1:1/ws?id=test")
 	require.NoError(t, err)
 
+	events := make(chan StateEvent, 4)
 	dir := t.TempDir()
-	m, err := CreateMachine(ctx, u, "hello", dir, filepath.Join(dir, "server"), nil)
+	m, err := CreateMachine(ctx, u, "hello", dir, filepath.Join(dir, "server"), func(ev StateEvent) {
+		events <- ev
+	})
 	require.NoError(t, err)
 	defer m.Close(ctx)
 
-	require.Equal(t, StateChecking, m.Current())
+	// StateChecking fails to connect -> transitions to StateError with an error
+	select {
+	case ev := <-events:
+		require.Equal(t, StateError, ev.State)
+		require.NotEmpty(t, ev.Error)
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for StateError")
+	}
 
-	// Step 1: StateChecking fails to connect -> transitions to StateError
-	next, err := m.Send(ctx, input{})
-	require.Error(t, err)
-	require.Equal(t, StateError, next)
+	// StateError cancels machineCtx and winds down the machine
+	require.NoError(t, m.Close(ctx))
+	require.Equal(t, StateError, m.Current())
 
-	// Step 2: StateError cleans up and winds down the machine
-	next, err = m.Send(ctx, input{})
-	require.ErrorIs(t, err, context.Canceled)
-	require.Equal(t, StateError, next)
-
-	// Subsequent sends fail with ErrClosed
-	_, err = m.Send(ctx, input{})
-	require.ErrorIs(t, err, state.ErrClosed)
+	// Subsequent emits are ignored once closed
+	_, ok := m.Emit(input{Action: ActionHost})
+	require.False(t, ok)
 }

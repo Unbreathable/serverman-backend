@@ -190,3 +190,58 @@ func TestBuilderValidation(t *testing.T) {
 			Build(canceled)
 	})
 }
+
+func TestMachineOnChangeStrictOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+
+		firstEntered := make(chan struct{})
+		releaseFirst := make(chan struct{})
+		var (
+			mu     sync.Mutex
+			events []string
+		)
+
+		m := NewBuilder[string, string]("a", struct{}{}).
+			State("a", nil, func(ev string) string {
+				if ev == "to-b" {
+					return "b"
+				}
+				return "a"
+			}).
+			State("b", nil, func(ev string) string {
+				if ev == "to-c" {
+					return "c"
+				}
+				return "b"
+			}).
+			State("c", nil, nil).
+			OnChange(func(next string, _ error) {
+				if next == "b" {
+					close(firstEntered)
+					<-releaseFirst
+				}
+				mu.Lock()
+				events = append(events, next)
+				mu.Unlock()
+			}).
+			Build(ctx)
+
+		_, ok := m.Emit("to-b")
+		require.True(t, ok)
+		<-firstEntered
+
+		// Transition b -> c while onChange("b") is still blocked.
+		_, ok = m.Emit("to-c")
+		require.True(t, ok)
+		require.Equal(t, "c", m.Current())
+
+		close(releaseFirst)
+		require.NoError(t, m.Close(ctx))
+
+		mu.Lock()
+		require.Equal(t, []string{"b", "c"}, events)
+		mu.Unlock()
+	})
+}

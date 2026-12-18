@@ -12,7 +12,7 @@ import (
 
 // connectFilestream connects to the filestream WebSocket, wires all server event handlers,
 // waits for the initial WelcomeEvent, and starts a disconnect watcher.
-func connectFilestream(ctx context.Context, d *data, token string) (*connector.FileStreamConnector, chan struct{}, blockbucket.WelcomeEvent, error) {
+func connectFilestream(ctx context.Context, d *data, token string, emit func(input)) (*connector.FileStreamConnector, chan struct{}, blockbucket.WelcomeEvent, error) {
 	srv := connector.NewFileStreamConnector(client.Config{
 		ErrorHandler: func(err error) {
 			log.Error("sending went wrong", "err", err)
@@ -29,25 +29,16 @@ func connectFilestream(ctx context.Context, d *data, token string) (*connector.F
 
 	// Listen for all server events before connecting to avoid races.
 	srv.OnExpired(func(c *client.Ctx, _ blockbucket.ExpiredEvent) {
-		current := d.machine.Current()
-		if current.IsBridgeState() || current.IsServerState() || current == StateHosted || current == StateWaiting {
-			go d.machine.SetAndCancel(d.ctx, StateAvailable, input{})
-		}
+		emit(input{Event: EventExpired})
 	})
 	srv.OnDisconnected(func(c *client.Ctx, _ blockbucket.DisconnectedEvent) {
-		if d.machine.Current().IsBridgeState() {
-			go d.machine.SetAndCancel(d.ctx, StateBridgeBroken, input{})
-		}
+		emit(input{Event: EventDisconnected})
 	})
 	srv.OnReconnected(func(c *client.Ctx, _ blockbucket.ReconnectedEvent) {
-		if d.machine.Current() == StateBridgeBroken {
-			go d.machine.SetAndCancel(d.ctx, StateBridging, input{})
-		}
+		emit(input{Event: EventReconnected})
 	})
 	srv.OnServerReady(func(c *client.Ctx, _ blockbucket.ServerReadyEvent) {
-		if d.machine.Current() == StateWaiting {
-			go d.machine.SetAndCancel(d.ctx, StateHosted, input{})
-		}
+		emit(input{Event: EventServerReady})
 	})
 
 	result := make(chan blockbucket.WelcomeEvent, 1)
@@ -70,12 +61,12 @@ func connectFilestream(ctx context.Context, d *data, token string) (*connector.F
 	case <-done:
 		return nil, nil, blockbucket.WelcomeEvent{}, errors.New("connection closed before welcome event")
 	case ev := <-result:
-		go watchFilestreamDisconnect(d, srv, done)
+		go watchFilestreamDisconnect(d, srv, done, emit)
 		return srv, done, ev, nil
 	}
 }
 
-func watchFilestreamDisconnect(d *data, srv *connector.FileStreamConnector, done chan struct{}) {
+func watchFilestreamDisconnect(d *data, srv *connector.FileStreamConnector, done chan struct{}, emit func(input)) {
 	select {
 	case <-done:
 	case <-d.ctx.Done():
@@ -85,16 +76,12 @@ func watchFilestreamDisconnect(d *data, srv *connector.FileStreamConnector, done
 		return
 	}
 
-	if d.machine.Current() == StateStarted {
-		_, _ = d.machine.SetAndCancel(d.ctx, StateConnectionLost, input{})
-	} else {
-		_, _ = d.machine.SetAndCancel(d.ctx, StateError, input{})
-	}
+	emit(input{Event: EventConnectionLost})
 }
 
 // stateChecking connects to the filestream WebSocket server.
-func stateChecking(ctx context.Context, d *data, _ ServerState, _ input) (ServerState, error) {
-	srv, done, ev, err := connectFilestream(ctx, d, "")
+func stateChecking(ctx context.Context, d *data, emit func(input)) (ServerState, error) {
+	srv, done, ev, err := connectFilestream(ctx, d, "", emit)
 	if err != nil {
 		return StateError, err
 	}

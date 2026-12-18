@@ -8,10 +8,19 @@ import (
 )
 
 // stateSync initializes a fresh Orchestrate and runs the initial file sync.
-func stateSync(ctx context.Context, d *data, _ ServerState, _ input) (ServerState, error) {
+func stateSync(ctx context.Context, d *data, emit func(input)) (ServerState, error) {
 	if d.orchestrate != nil {
 		d.orchestrate.Close()
 		d.orchestrate = nil
+	}
+
+	// Tell the server we're starting
+	if err := d.server.SendStartHosting(); err != nil {
+		// We just can't host it cause someone else is doing it probably
+		return StateAvailable, nil
+	}
+	if ctx.Err() != nil {
+		return StateSync, ctx.Err()
 	}
 
 	orch, err := orchestrate.NewOrchestrate(d.ctx, d.url, d.serverId, d.serverDir, d.token, d.server)
@@ -23,6 +32,8 @@ func stateSync(ctx context.Context, d *data, _ ServerState, _ input) (ServerStat
 	if err := d.orchestrate.Sync(ctx); err != nil {
 		return StateError, err
 	}
-
+	if !d.orchestrate.IsEULAAccepted() {
+		return StateEula, nil
+	}
 	return StateStarting, nil
 }

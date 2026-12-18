@@ -17,7 +17,6 @@ import (
 	"syscall"
 
 	"github.com/Liphium/lutil"
-	"github.com/Unbreathable/serverman-backend/helper/state"
 )
 
 var log *slog.Logger
@@ -77,14 +76,6 @@ func main() {
 	}
 	defer machine.Close(context.Background())
 
-	// Advance through initial auto states until the machine reaches a resting state.
-	go func() {
-		next, err := stepUntilResting(ctx, machine, input{})
-		if err != nil && !errors.Is(err, state.ErrClosed) && ctx.Err() == nil {
-			log.Error("state failed", "state", next, "err", err)
-		}
-	}()
-
 	// Open control Unix socket and accept connections until ctx is canceled.
 	sockPath := filepath.Join(serverDir, "control.sock")
 	_ = os.Remove(sockPath)
@@ -131,12 +122,7 @@ func main() {
 				if action == "" {
 					continue
 				}
-				go func(a Action) {
-					next, err := stepUntilResting(ctx, machine, input{Action: a})
-					if err != nil && !errors.Is(err, state.ErrClosed) && ctx.Err() == nil {
-						log.Error("action failed", "action", a, "state", next, "err", err)
-					}
-				}(action)
+				machine.Emit(input{Action: action})
 			}
 		}(conn)
 	}

@@ -19,6 +19,11 @@ type ExecuteFunc[S comparable, E any, D any] func(ctx context.Context, data D, e
 // Return the current state (or an unregistered zero value) to ignore the event.
 type TransitionFunc[S comparable, E any] func(event E) (next S)
 
+type changeEvent[S comparable] struct {
+	next S
+	err  error
+}
+
 type stateSpec[S comparable, E any, D any] struct {
 	execute    ExecuteFunc[S, E, D]
 	transition TransitionFunc[S, E]
@@ -89,6 +94,11 @@ func (b *Builder[S, E, D]) Build(ctx context.Context) *Machine[S, E, D] {
 		gen:      1,
 	}
 	m.wake = sync.NewCond(&m.mu)
+	if m.onChange != nil {
+		m.notifyWake = sync.NewCond(&m.mu)
+		m.notifyDone = make(chan struct{})
+		go m.runNotifier()
+	}
 	stop := context.AfterFunc(ctx, m.shutdown)
 	go m.run(stop)
 	return m
@@ -103,12 +113,15 @@ type Machine[S comparable, E any, D any] struct {
 	onExit   func(data D)
 	done     chan struct{}
 
-	mu      sync.Mutex
-	current S
-	gen     uint64
-	cancel  context.CancelFunc
-	closed  bool
-	wake    *sync.Cond
+	mu         sync.Mutex
+	current    S
+	gen        uint64
+	cancel     context.CancelFunc
+	closed     bool
+	wake       *sync.Cond
+	changes    []changeEvent[S]
+	notifyWake *sync.Cond
+	notifyDone chan struct{}
 }
 
 // Data returns the shared data configured on the machine.
@@ -127,32 +140,28 @@ func (m *Machine[S, E, D]) Current() S {
 // If it transitions to a new registered state, the active ExecuteFunc is
 // canceled and the executor advances to the new state.
 func (m *Machine[S, E, D]) Emit(event E) (S, bool) {
-	next, ok, onChange := m.applyTransition(event)
-	if ok && onChange != nil {
-		onChange(next, nil)
-	}
-	return next, ok
+	return m.applyTransition(event)
 }
 
-func (m *Machine[S, E, D]) applyTransition(event E) (S, bool, func(S, error)) {
+func (m *Machine[S, E, D]) applyTransition(event E) (S, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.closed || m.ctx.Err() != nil {
-		return m.current, false, nil
+		return m.current, false
 	}
 
 	spec := m.states[m.current]
 	if spec.transition == nil {
-		return m.current, false, nil
+		return m.current, false
 	}
 
 	next := spec.transition(event)
 	if next == m.current {
-		return next, false, nil
+		return next, false
 	}
 	if _, exists := m.states[next]; !exists {
-		return m.current, false, nil
+		return m.current, false
 	}
 
 	m.current = next
@@ -160,8 +169,40 @@ func (m *Machine[S, E, D]) applyTransition(event E) (S, bool, func(S, error)) {
 	if m.cancel != nil {
 		m.cancel()
 	}
+	m.enqueueChange(next, nil)
 	m.wake.Signal()
-	return next, true, m.onChange
+	return next, true
+}
+
+func (m *Machine[S, E, D]) enqueueChange(next S, err error) {
+	if m.onChange == nil {
+		return
+	}
+	m.changes = append(m.changes, changeEvent[S]{next: next, err: err})
+	m.notifyWake.Signal()
+}
+
+func (m *Machine[S, E, D]) runNotifier() {
+	defer close(m.notifyDone)
+
+	m.mu.Lock()
+	for {
+		for len(m.changes) == 0 && !m.closed {
+			m.notifyWake.Wait()
+		}
+		if len(m.changes) == 0 && m.closed {
+			m.mu.Unlock()
+			return
+		}
+		ev := m.changes[0]
+		m.changes[0] = changeEvent[S]{}
+		m.changes = m.changes[1:]
+		m.mu.Unlock()
+
+		m.onChange(ev.next, ev.err)
+
+		m.mu.Lock()
+	}
 }
 
 func (m *Machine[S, E, D]) emit(event E) {
@@ -233,16 +274,16 @@ func (m *Machine[S, E, D]) run(stop func() bool) {
 			m.current = next
 			m.gen++
 		}
-		notify := m.onChange != nil && (changed || err != nil)
-		if notify {
-			m.mu.Unlock()
-			m.onChange(next, err)
-			m.mu.Lock()
+		if changed || err != nil {
+			m.enqueueChange(next, err)
 		}
 	}
 	m.mu.Unlock()
 
 	m.shutdown()
+	if m.notifyDone != nil {
+		<-m.notifyDone
+	}
 	if m.onExit != nil {
 		m.onExit(m.data)
 	}
@@ -259,4 +300,7 @@ func (m *Machine[S, E, D]) shutdown() {
 		m.cancel()
 	}
 	m.wake.Signal()
+	if m.notifyWake != nil {
+		m.notifyWake.Signal()
+	}
 }
