@@ -29,11 +29,12 @@ type Batcher[I any] struct {
 	queue     []I
 
 	// For closing & flushing
-	ctx      context.Context
-	cancel   context.CancelFunc
-	inFlight int
-	doneCond *sync.Cond
-	closed   bool
+	ctx       context.Context
+	cancel    context.CancelFunc
+	inFlight  int
+	doneCond  *sync.Cond
+	closed    bool
+	immediate bool
 
 	mutex sync.Mutex
 	timer *time.Timer
@@ -112,8 +113,8 @@ func (b *Batcher[I]) Do(inputs []I) []BatchOutput[I] {
 		left -= canPut
 		from += canPut
 
-		// When we have something left (or queue full), we send off the batch immediately, otherwise we wait for more
-		if left != 0 || len(b.queue) == b.maxAmount {
+		// When we have something left (or queue full, or immediate mode), we send off the batch immediately, otherwise we wait for more
+		if b.immediate || left != 0 || len(b.queue) == b.maxAmount {
 			b.flushLocked()
 		} else {
 			b.runTimerLocked()
@@ -208,6 +209,18 @@ func (b *Batcher[I]) flushLocked() {
 
 	if len(b.queue) > 0 {
 		b.runBatchLocked()
+	}
+}
+
+// SetImmediate toggles immediate mode. When enabled, any currently queued items are
+// flushed right away and subsequent Do calls dispatch immediately without waiting for batchDuration.
+func (b *Batcher[I]) SetImmediate(immediate bool) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	b.immediate = immediate
+	if immediate {
+		b.flushLocked()
 	}
 }
 

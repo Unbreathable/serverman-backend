@@ -174,8 +174,8 @@ func (n *NotificationSyncer) stopAllTimers() {
 	}
 }
 
-// Flush implements [Syncer]. It cancels all pending debounce timers and immediately
-// uploads/deletes their paths via UploadFiles (bypassing the 1-minute batch window).
+// Flush implements [Syncer]. It stops all pending debounce timers, flushes any in-flight
+// batched uploads, and immediately uploads/deletes the pending paths via UploadFilesImmediate.
 func (n *NotificationSyncer) Flush(ctx context.Context) error {
 	n.mu.Lock()
 	files := make([]FileUpload, 0, len(n.timers))
@@ -193,10 +193,14 @@ func (n *NotificationSyncer) Flush(ctx context.Context) error {
 	}
 	n.mu.Unlock()
 
+	if n.uploader != nil {
+		n.uploader.Flush(ctx)
+	}
+
 	if len(files) == 0 {
 		return nil
 	}
-	for _, out := range n.uploader.UploadFiles(files) {
+	for _, out := range n.uploader.UploadFilesImmediate(files) {
 		if out.Error != nil {
 			return out.Error
 		}

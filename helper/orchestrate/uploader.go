@@ -105,10 +105,10 @@ type FileUpload struct {
 	FilePath string
 }
 
-// UploadFiles uploads multiple files immediately via SubmitAll (bypassing the coalescing window).
+// UploadFilesImmediate uploads multiple files immediately, bypassing the coalescing batch window.
 //
 // Files that no longer exist on disk are deleted on the server.
-func (u *Uploader) UploadFiles(files []FileUpload) []util.BatchOutput[blockbucket.ObjectId] {
+func (u *Uploader) UploadFilesImmediate(files []FileUpload) []util.BatchOutput[blockbucket.ObjectId] {
 
 	// Lock the entire operation
 	ids := make([]blockbucket.ObjectId, len(files))
@@ -192,11 +192,18 @@ func (u *Uploader) UploadFiles(files []FileUpload) []util.BatchOutput[blockbucke
 		})
 	}
 
-	// If there are small files, call the batcher
+	// If there are small files, upload them immediately without waiting for the batcher window
 	var smallOutputs []util.BatchOutput[blockbucket.ObjectId]
 	if len(small) > 0 {
 		g.Go(func() {
-			smallOutputs = u.batcher.Do(small)
+			if err := u.jobPool.Do(context.Background(), func(ctx context.Context) error {
+				return u.batchSet(ctx, small)
+			}); err != nil {
+				smallOutputs = append(smallOutputs, util.BatchOutput[blockbucket.ObjectId]{
+					Inputs: small,
+					Error:  err,
+				})
+			}
 		})
 	}
 
@@ -249,6 +256,7 @@ func (u *Uploader) Delete(objectId blockbucket.ObjectId) error {
 
 // Flush immediately flushes any coalesced batch and waits for all in-flight uploads to finish.
 func (u *Uploader) Flush(ctx context.Context) {
+	u.batcher.SetImmediate(true)
 	u.batcher.Flush()
 	u.jobPool.Flush()
 }
