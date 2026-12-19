@@ -143,10 +143,11 @@ func (s *Server) Unlock(token string) {
 }
 
 // OnDisconnect should be called when the user with that token disconnects.
-func (s *Server) OnDisconnect(token string) {
+func (s *Server) OnDisconnect(id string, token string) {
 	s.lockMu.Lock()
 	defer s.lockMu.Unlock()
 	s.Events.Unregister(token)
+	s.AbortBridgeConn(id)
 
 	if s.lockToken != token {
 		return

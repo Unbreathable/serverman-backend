@@ -47,6 +47,7 @@ func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket
 
 	router.RouteNoResponse("bridge_send", SendToBridge)
 	router.RouteNoResponse("bridge_terminate", TerminateBridge)
+	router.RouteNoResponse("bridge_abort", AbortBridge)
 
 	handler, transporter := websocket_transporter.NewTransporter(router, websocket_transporter.Config[Data]{
 		HandshakeFunc: func(r *http.Request) (Data, bool) {
@@ -92,7 +93,7 @@ func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket
 		},
 		DisconnectHandler: func(session *neoroute.Session[Data]) {
 			data := session.Data()
-			data.Server.OnDisconnect(data.OwnToken)
+			data.Server.OnDisconnect(session.Id(), data.OwnToken)
 		},
 	})
 	transporter.AddEventRegistry(servers.ServerEvents)

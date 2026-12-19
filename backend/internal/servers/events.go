@@ -15,4 +15,5 @@ var (
 	CreateWelcomeEvent          = ServerEvents.Register[blockbucket.WelcomeEvent]("welcome")
 	CreateBridgePacketEvent     = ServerEvents.Register[*blockbucket.BridgePacketEvent]("bridge_packet")
 	CreateBridgeTerminatedEvent = ServerEvents.Register[blockbucket.BridgeTerminatedEvent]("bridge_terminated")
+	CreateBridgeAbortedEvent    = ServerEvents.Register[blockbucket.BridgeAbortedEvent]("bridge_aborted")
 )

@@ -235,6 +235,77 @@ func (z *BatchSetResponse) Msgsize() (s int) {
 }
 
 // DecodeMsg implements msgp.Decodable
+func (z *BridgeAbortedEvent) DecodeMsg(dc *msgp.Reader) (err error) {
+	var zb0001 uint32
+	zb0001, err = dc.ReadArrayHeader()
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 1 {
+		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+		return
+	}
+	z.ID, err = dc.ReadString()
+	if err != nil {
+		err = msgp.WrapError(err, "ID")
+		return
+	}
+	return
+}
+
+// EncodeMsg implements msgp.Encodable
+func (z BridgeAbortedEvent) EncodeMsg(en *msgp.Writer) (err error) {
+	// array header, size 1
+	err = en.Append(0x91)
+	if err != nil {
+		return
+	}
+	err = en.WriteString(z.ID)
+	if err != nil {
+		err = msgp.WrapError(err, "ID")
+		return
+	}
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z BridgeAbortedEvent) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 1
+	o = append(o, 0x91)
+	o = msgp.AppendString(o, z.ID)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *BridgeAbortedEvent) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 1 {
+		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+		return
+	}
+	z.ID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ID")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z BridgeAbortedEvent) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.ID)
+	return
+}
+
+// DecodeMsg implements msgp.Decodable
 func (z *BridgeCloseRequest) DecodeMsg(dc *msgp.Reader) (err error) {
 	var zb0001 uint32
 	zb0001, err = dc.ReadArrayHeader()
@@ -334,7 +405,7 @@ func (z *BridgePacketEvent) DecodeMsg(dc *msgp.Reader) (err error) {
 			return
 		}
 	}
-	z.Seq, err = dc.ReadInt64()
+	z.Seq, err = dc.ReadUint8()
 	if err != nil {
 		err = msgp.WrapError(err, "Seq")
 		return
@@ -366,7 +437,7 @@ func (z *BridgePacketEvent) EncodeMsg(en *msgp.Writer) (err error) {
 			return
 		}
 	}
-	err = en.WriteInt64(z.Seq)
+	err = en.WriteUint8(z.Seq)
 	if err != nil {
 		err = msgp.WrapError(err, "Seq")
 		return
@@ -389,7 +460,7 @@ func (z *BridgePacketEvent) MarshalMsg(b []byte) (o []byte, err error) {
 	} else {
 		o = msgp.AppendString(o, *z.ID)
 	}
-	o = msgp.AppendInt64(o, z.Seq)
+	o = msgp.AppendUint8(o, z.Seq)
 	o = msgp.AppendBytes(o, z.Packet)
 	return
 }
@@ -422,7 +493,7 @@ func (z *BridgePacketEvent) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 	}
-	z.Seq, bts, err = msgp.ReadInt64Bytes(bts)
+	z.Seq, bts, err = msgp.ReadUint8Bytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Seq")
 		return
@@ -444,7 +515,7 @@ func (z *BridgePacketEvent) Msgsize() (s int) {
 	} else {
 		s += msgp.StringPrefixSize + len(*z.ID)
 	}
-	s += msgp.Int64Size + msgp.BytesPrefixSize + len(z.Packet)
+	s += msgp.Uint8Size + msgp.BytesPrefixSize + len(z.Packet)
 	return
 }
 
@@ -477,7 +548,7 @@ func (z *BridgeSendRequest) DecodeMsg(dc *msgp.Reader) (err error) {
 			return
 		}
 	}
-	z.Seq, err = dc.ReadInt64()
+	z.Seq, err = dc.ReadUint8()
 	if err != nil {
 		err = msgp.WrapError(err, "Seq")
 		return
@@ -509,7 +580,7 @@ func (z *BridgeSendRequest) EncodeMsg(en *msgp.Writer) (err error) {
 			return
 		}
 	}
-	err = en.WriteInt64(z.Seq)
+	err = en.WriteUint8(z.Seq)
 	if err != nil {
 		err = msgp.WrapError(err, "Seq")
 		return
@@ -532,7 +603,7 @@ func (z *BridgeSendRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	} else {
 		o = msgp.AppendString(o, *z.ID)
 	}
-	o = msgp.AppendInt64(o, z.Seq)
+	o = msgp.AppendUint8(o, z.Seq)
 	o = msgp.AppendBytes(o, z.Packet)
 	return
 }
@@ -565,7 +636,7 @@ func (z *BridgeSendRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 	}
-	z.Seq, bts, err = msgp.ReadInt64Bytes(bts)
+	z.Seq, bts, err = msgp.ReadUint8Bytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Seq")
 		return
@@ -587,7 +658,7 @@ func (z *BridgeSendRequest) Msgsize() (s int) {
 	} else {
 		s += msgp.StringPrefixSize + len(*z.ID)
 	}
-	s += msgp.Int64Size + msgp.BytesPrefixSize + len(z.Packet)
+	s += msgp.Uint8Size + msgp.BytesPrefixSize + len(z.Packet)
 	return
 }
 

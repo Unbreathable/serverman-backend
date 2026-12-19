@@ -39,6 +39,18 @@ func (c *FileStreamConnector) SendServerReady(options ...func(*client.RequestOpt
 	return c.client.SendOkNoRequest("server_ready", options...)
 }
 
+func (c *FileStreamConnector) SendBridgeSend(payload blockbucket.BridgeSendRequest, options ...func(*client.RequestOptions)) error {
+	return c.client.SendNoResponse("bridge_send", &payload, options...)
+}
+
+func (c *FileStreamConnector) SendBridgeTerminate(payload blockbucket.BridgeCloseRequest, options ...func(*client.RequestOptions)) error {
+	return c.client.SendNoResponse("bridge_terminate", &payload, options...)
+}
+
+func (c *FileStreamConnector) SendBridgeAbort(payload blockbucket.BridgeAbortedEvent, options ...func(*client.RequestOptions)) error {
+	return c.client.SendNoResponse("bridge_abort", &payload, options...)
+}
+
 func (c *FileStreamConnector) OnDisconnected(handler func(c *client.Ctx, data blockbucket.DisconnectedEvent)) {
 	c.client.Receive("disconnected", handler)
 }
@@ -57,4 +69,16 @@ func (c *FileStreamConnector) OnServerReady(handler func(c *client.Ctx, data blo
 
 func (c *FileStreamConnector) OnWelcome(handler func(c *client.Ctx, data blockbucket.WelcomeEvent)) {
 	c.client.Receive("welcome", handler)
+}
+
+func (c *FileStreamConnector) OnBridgePacket(handler func(c *client.Ctx, data blockbucket.BridgePacketEvent)) {
+	c.client.Receive("bridge_packet", handler)
+}
+
+func (c *FileStreamConnector) OnBridgeTerminated(handler func(c *client.Ctx, data blockbucket.BridgeTerminatedEvent)) {
+	c.client.Receive("bridge_terminated", handler)
+}
+
+func (c *FileStreamConnector) OnBridgeAborted(handler func(c *client.Ctx, data blockbucket.BridgeAbortedEvent)) {
+	c.client.Receive("bridge_aborted", handler)
 }

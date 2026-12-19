@@ -31,20 +31,30 @@ type WelcomeEvent struct {
 	Token   string `msg:"token"`
 }
 
+// NextBridgeSeq returns the next rotating sequence number (wrapping 255 -> 0).
+func NextBridgeSeq(seq uint8) uint8 {
+	return seq + 1
+}
+
 //msgp:tuple BridgePacketEvent
 type BridgePacketEvent struct {
 	ID     *string `msg:"id"` // Only set in packets to the PC hosting the server
-	Seq    int64   `msg:"seq"`
+	Seq    uint8   `msg:"seq"`
 	Packet []byte  `msg:"packet"`
 }
 
 //msgp:tuple BridgeTerminatedEvent
 type BridgeTerminatedEvent struct{}
 
+//msgp:tuple BridgeAbortedEvent
+type BridgeAbortedEvent struct {
+	ID string `msg:"id"`
+}
+
 //msgp:tuple BridgeSendRequest
 type BridgeSendRequest struct {
 	ID     *string `msg:"id"` // Only the PC hosting the server has to send this
-	Seq    int64   `msg:"seq"`
+	Seq    uint8   `msg:"seq"`
 	Packet []byte  `msg:"packet"`
 }
 

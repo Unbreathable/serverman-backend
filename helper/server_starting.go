@@ -25,6 +25,7 @@ func stateStarting(ctx context.Context, d *data, emit func(input)) (ServerState,
 		log.Error("couldn't start server", "err", err)
 		return StateStopping, nil
 	}
+	d.orchestrate.StartBridge()
 
 	// Make sure everyone can connect
 	if err := d.server.SendServerReady(); err != nil {

@@ -47,6 +47,10 @@ type Orchestrate struct {
 	procDone  chan error
 	port      uint
 
+	bridgeMu     sync.Mutex
+	bridgeClosed bool
+	bridgeConns  map[string]*hostBridgeConn
+
 	syncers    []Syncer
 	syncCtx    context.Context
 	syncCancel context.CancelFunc
@@ -121,6 +125,7 @@ func (o *Orchestrate) filesDir() string {
 func (o *Orchestrate) Close() {
 	o.closeOnce.Do(func() {
 		_ = o.StopServer()
+		o.closeBridge()
 		if o.syncCancel != nil {
 			o.syncCancel()
 			o.syncCancel = nil

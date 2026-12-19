@@ -5,20 +5,16 @@ import (
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 )
 
-func SendToBridge(ctx *neoroute.Ctx[Data], req blockbucket.BridgeSendRequest) {
-	data, err := ensureBridgeAdapter(ctx.Session())
-	if err != nil {
-		log.Warn("send to bridge: bridge adapter not found", "err", err)
-		return
-	}
+func TerminateBridge(ctx *neoroute.Ctx[Data], req blockbucket.BridgeCloseRequest) {
+	data := ctx.Session().Data()
 
 	srv := data.Server
 	if srv == nil {
-		log.Warn("send to bridge: server is nil")
+		log.Warn("bridge close: server is nil")
 		return
 	}
 
-	if err := srv.SendToBridge(req.ID, ctx.Session().Id(), data.OwnToken, req.Seq, req.Packet, data.BridgeAdapter); err != nil {
-		log.Warn("send to bridge: send failed", "err", err)
+	if err := srv.TerminateBridgeConn(data.OwnToken, req.ID); err != nil {
+		log.Warn("terminate bridge conn failed", "err", err)
 	}
 }

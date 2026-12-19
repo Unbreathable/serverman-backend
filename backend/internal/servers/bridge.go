@@ -16,7 +16,7 @@ func (s *Server) CloseBridge() {
 	s.BridgeRegistry.UnregisterAll()
 }
 
-func (s *Server) SendToBridge(id *string, ownId, ownToken string, seq int64, packet []byte, adapter neoroute.Adapter) error {
+func (s *Server) SendToBridge(id *string, ownId, ownToken string, seq uint8, packet []byte, adapter neoroute.Adapter) error {
 	s.lockMu.RLock()
 	if id != nil && ownToken != s.lockToken {
 		s.lockMu.RUnlock()
@@ -43,6 +43,17 @@ func (s *Server) SendToBridge(id *string, ownId, ownToken string, seq int64, pac
 			Packet: packet,
 		}))
 	}
+}
+
+func (s *Server) AbortBridgeConn(ownId string) error {
+	if !slices.Contains(s.BridgeRegistry.GetAdapters(), ownId) {
+		return nil
+	}
+
+	s.BridgeRegistry.Unregister(ownId)
+	return s.BridgeRegistry.Send("root", CreateBridgeAbortedEvent(blockbucket.BridgeAbortedEvent{
+		ID: ownId,
+	}))
 }
 
 func (s *Server) TerminateBridgeConn(ownToken string, id string) error {
