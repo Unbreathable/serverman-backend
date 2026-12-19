@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -33,9 +33,28 @@ func (o *Orchestrate) StartServer(ctx context.Context, onExit func(error)) error
 		return errors.New("server is already running")
 	}
 
-	cmd := exec.Command(o.javaBin, "-Xms1G", "-Xmx2G", "-jar", o.serverJar, "nogui")
+	// Secure a port
+	srv, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		o.procMu.Unlock()
+		return errors.New("can't open socket")
+	}
+	port := srv.Addr().(*net.TCPAddr).Port
+	srv.Close()
+	o.port = uint(port)
+
+	// Edit server properties to have proper values
+	if err := o.EditServerProperties(map[string]string{
+		"server-port": fmt.Sprintf("%d", port),
+		"white-list":  "false",
+	}); err != nil {
+		o.procMu.Unlock()
+		return fmt.Errorf("edit server properties: %w", err)
+	}
+
+	cmd := exec.Command(o.javaBin, "-Xms1G", "-Xmx4G", "-jar", o.serverJar, "nogui")
 	cmd.Dir = o.filesDir()
-	cmd.Env = append(os.Environ(), "SERVERMAN_CHUNK_SOCK="+filepath.Join(o.serverDir, "chunks.sock"))
+	cmd.Env = append(os.Environ(), "SERVERMAN_CHUNK_SOCK="+o.chunkSockPath())
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

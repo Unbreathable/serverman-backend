@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -34,6 +33,7 @@ var _ Syncer = &ChunkSyncer{}
 
 type ChunkSyncer struct {
 	serverDir  string
+	sockPath   string
 	vm         *blockbucket.VersionManager
 	storage    blockbucket.Storage
 	downloader *Downloader
@@ -47,7 +47,7 @@ type ChunkSyncer struct {
 func (e *ChunkSyncer) Start(ctx context.Context, onError func(error)) error {
 	e.onError = onError
 
-	sockPath := filepath.Join(e.serverDir, "chunks.sock")
+	sockPath := e.sockPath
 	_ = os.Remove(sockPath)
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {

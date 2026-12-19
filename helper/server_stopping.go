@@ -21,8 +21,8 @@ func stateStopping(ctx context.Context, d *data, _ func(input)) (ServerState, er
 	d.cleanupSession()
 	if err := d.server.SendStopHosting(); err != nil {
 		log.Warn("couldn't send the server that we're stopping")
-		return StateAvailable, nil
+		return StateExiting, nil
 	}
 
-	return StateAvailable, nil
+	return StateExiting, nil
 }

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"sync"
 
+	"github.com/Unbreathable/serverman-backend/helper/bridge"
 	"github.com/Unbreathable/serverman-backend/helper/connector"
 	"github.com/Unbreathable/serverman-backend/helper/orchestrate"
 	"github.com/Unbreathable/serverman-backend/helper/state"
@@ -24,6 +25,7 @@ const (
 	StateAvailable ServerState = "available"
 	StateHosted    ServerState = "hosted"
 	StateError     ServerState = "error"
+	StateExiting   ServerState = "exiting"
 
 	// During actual server creation
 	StateSync           ServerState = "sync"
@@ -79,6 +81,7 @@ const (
 	EventConnectionLost        Event = "connection_lost"
 	EventOrchestrateFatalError Event = "orchestrate_fatal_error"
 	EventServerExited          Event = "server_exited"
+	EventBridgeExited          Event = "bridge_exited"
 )
 
 type trigger interface{ isTrigger() }
@@ -140,6 +143,7 @@ func createCleanup(state ServerState) state.ExecuteFunc[ServerState, input, *dat
 type StateEvent struct {
 	State ServerState `json:"state"`
 	Error string      `json:"error,omitempty"`
+	Port  uint        `json:"port,omitempty"`
 }
 
 type data struct {
@@ -154,6 +158,8 @@ type data struct {
 
 	token       string
 	orchestrate *orchestrate.Orchestrate
+	bridge      *bridge.Bridge
+	port        uint
 
 	server     *connector.FileStreamConnector
 	serverDone chan struct{}
@@ -165,6 +171,10 @@ func (d *data) cleanupSession() {
 	if d.orchestrate != nil {
 		d.orchestrate.Close()
 		d.orchestrate = nil
+	}
+	if d.bridge != nil {
+		d.bridge.Close()
+		d.bridge = nil
 	}
 }
 
@@ -194,50 +204,81 @@ func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverD
 	builder := state.NewBuilder[ServerState, input](StateChecking, d).
 		State(StateChecking, stateChecking, transitions(StateChecking,
 			when(EventConnectionLost).to(StateError),
+			when(ActionStop).to(StateExiting),
 		)).
 		State(StateAvailable, createCleanup(StateAvailable), transitions(StateAvailable,
-			when(EventConnectionLost, ActionStop).to(StateError),
+			when(EventConnectionLost).to(StateError),
+			when(ActionStop).to(StateExiting),
 			when(ActionHost).to(StateSync),
 		)).
 		State(StateHosted, createCleanup(StateHosted), transitions(StateHosted,
-			when(EventConnectionLost, ActionStop).to(StateError),
+			when(EventConnectionLost).to(StateError),
+			when(ActionStop).to(StateExiting),
 			when(ActionJoin).to(StateBridging),
 			when(EventExpired).to(StateAvailable),
 		)).
 		State(StateWaiting, createCleanup(StateWaiting), transitions(StateWaiting,
-			when(EventConnectionLost, ActionStop).to(StateError),
+			when(EventConnectionLost).to(StateError),
+			when(ActionStop).to(StateExiting),
 			when(EventServerReady).to(StateHosted),
 			when(EventExpired).to(StateAvailable),
 		)).
-		State(StateError, stateError, nil).
+		State(StateError, createEndState(StateError), nil).
+		State(StateExiting, createEndState(StateExiting), nil).
+
+		// Server states
 		State(StateSync, stateSync, transitions(StateSync,
-			when(EventConnectionLost, EventOrchestrateFatalError, ActionStop).to(StateError),
+			when(EventConnectionLost, EventOrchestrateFatalError).to(StateError),
+			when(ActionStop).to(StateExiting),
 			when(EventExpired).to(StateAvailable),
 		)).
 		State(StateStarting, stateStarting, transitions(StateStarting,
-			when(EventConnectionLost, EventServerExited, EventOrchestrateFatalError, ActionStop).to(StateError),
+			when(EventConnectionLost, EventServerExited, EventOrchestrateFatalError).to(StateError),
 			when(EventExpired).to(StateAvailable),
+			when(ActionStop).to(StateExiting),
 		)).
 		State(StateStarted, nil, transitions(StateStarted,
 			when(EventConnectionLost).to(StateConnectionLost),
 			when(ActionStop, EventServerExited, EventOrchestrateFatalError, EventExpired).to(StateStopping),
 		)).
 		State(StateConnectionLost, stateConnectionLost, transitions(StateConnectionLost,
-			when(ActionStop, EventOrchestrateFatalError, EventServerExited).to(StateError),
+			when(EventOrchestrateFatalError, EventServerExited).to(StateError),
+			when(ActionStop).to(StateExiting),
 		)).
 		State(StateStopping, stateStopping, transitions(StateStopping,
-			when(ActionStop, EventOrchestrateFatalError).to(StateError),
+			when(EventOrchestrateFatalError).to(StateError),
+			when(ActionStop).to(StateExiting),
 		)).
 		State(StateEula, stateEula, transitions(StateEula,
 			when(ActionAccept).to(StateStarting),
-			when(ActionStop, EventConnectionLost, EventOrchestrateFatalError).to(StateError),
+			when(EventConnectionLost, EventOrchestrateFatalError).to(StateError),
 			when(EventExpired).to(StateAvailable),
+			when(ActionStop).to(StateExiting),
+		)).
+
+		// Bridge states
+		State(StateBridging, stateBridging, transitions(StateBridging,
+			when(EventConnectionLost, EventExpired).to(StateError),
+			when(ActionStop).to(StateExiting),
+		)).
+		State(StateBridgeBroken, createCleanup(StateBridgeBroken), transitions(StateBridgeBroken,
+			when(ActionRetry).to(StateBridging),
+			when(ActionStop).to(StateExiting),
+			when(EventConnectionLost, EventExpired).to(StateError),
+		)).
+		State(StateBridged, nil, transitions(StateBridged,
+			when(ActionStop).to(StateExiting),
+			when(EventConnectionLost, EventExpired).to(StateError),
+			when(EventBridgeExited).to(StateBridgeBroken),
 		))
 	if onChange != nil {
 		builder.OnChange(func(next ServerState, err error) {
 			ev := StateEvent{State: next}
 			if err != nil {
 				ev.Error = err.Error()
+			}
+			if next == StateBridged || next == StateStarted {
+				ev.Port = d.port
 			}
 			onChange(ev)
 		})
@@ -247,9 +288,11 @@ func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverD
 	return m, nil
 }
 
-// This is the error state. It shuts down the state machine as well as cleaning up any left-over stuff.
-func stateError(_ context.Context, d *data, emit func(input)) (ServerState, error) {
-	d.cleanup()
-	d.cancel()
-	return StateError, nil
+// End states shut down the state machine as well as cleaning up any left-over stuff.
+func createEndState(state ServerState) func(context.Context, *data, func(input)) (ServerState, error) {
+	return func(ctx context.Context, d *data, f func(input)) (ServerState, error) {
+		d.cleanup()
+		d.cancel()
+		return state, nil
+	}
 }

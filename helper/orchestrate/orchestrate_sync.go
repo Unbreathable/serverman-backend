@@ -191,6 +191,7 @@ func (o *Orchestrate) initSyncers() error {
 		},
 		&ChunkSyncer{
 			serverDir:  o.serverDir,
+			sockPath:   o.chunkSockPath(),
 			vm:         o.vm,
 			storage:    o.storage,
 			downloader: o.downloader,

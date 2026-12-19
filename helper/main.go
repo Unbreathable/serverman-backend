@@ -19,6 +19,8 @@ import (
 	"github.com/Liphium/lutil"
 )
 
+const directoryName = "kukiage-helper"
+
 var log *slog.Logger
 
 func init() {
@@ -49,8 +51,8 @@ func main() {
 	if err != nil {
 		lutil.Fatal(log, "resolve config dir", "err", err)
 	}
-	rootDir := filepath.Join(configDir, "serverman")
-	serverDir := filepath.Join(configDir, "serverman", "servers", accountId, *id)
+	rootDir := filepath.Join(configDir, directoryName)
+	serverDir := filepath.Join(configDir, directoryName, "servers", accountId, *id)
 	if err := os.MkdirAll(serverDir, 0o755); err != nil {
 		lutil.Fatal(log, "create server dir", "dir", serverDir, "err", err)
 	}
@@ -64,9 +66,12 @@ func main() {
 	)
 	sendEvent := func(ev StateEvent) {
 		connMu.Lock()
-		defer connMu.Unlock()
 		if controlEnc != nil {
 			_ = controlEnc.Encode(ev)
+		}
+		connMu.Unlock()
+		if ev.State == StateError || ev.State == StateExiting {
+			stop()
 		}
 	}
 
@@ -77,7 +82,12 @@ func main() {
 	defer machine.Close(context.Background())
 
 	// Open control Unix socket and accept connections until ctx is canceled.
-	sockPath := filepath.Join(serverDir, "control.sock")
+	tmpSock, err := os.CreateTemp("", "kkg-*-control.sock")
+	if err != nil {
+		lutil.Fatal(log, "create temp control socket path", "err", err)
+	}
+	sockPath := tmpSock.Name()
+	_ = tmpSock.Close()
 	_ = os.Remove(sockPath)
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
@@ -86,6 +96,10 @@ func main() {
 	defer os.Remove(sockPath)
 	stopClose := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stopClose()
+
+	_ = json.NewEncoder(os.Stdout).Encode(struct {
+		Path string `json:"path"`
+	}{Path: sockPath})
 
 	log.Info("control socket listening", "path", sockPath)
 	for {

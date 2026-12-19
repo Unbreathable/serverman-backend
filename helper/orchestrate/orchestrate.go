@@ -29,6 +29,7 @@ type Orchestrate struct {
 	url       *url.URL
 	serverId  string
 	serverDir string
+	chunkSock string
 	token     string
 	conn      *connector.FileStreamConnector
 
@@ -86,12 +87,24 @@ func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, 
 		return nil, fmt.Errorf("badger storage: %w", err)
 	}
 
+	tmpSock, err := os.CreateTemp("", "kkg-*-chunks.sock")
+	if err != nil {
+		_ = storage.Close()
+		_ = vm.Close()
+		_ = fileLock.Unlock()
+		return nil, fmt.Errorf("create temp chunks socket path: %w", err)
+	}
+	chunkSock := tmpSock.Name()
+	_ = tmpSock.Close()
+	_ = os.Remove(chunkSock)
+
 	objURL := objectsBaseUrl(baseURL, serverId)
 	return &Orchestrate{
 		ctx:        ctx,
 		url:        baseURL,
 		serverId:   serverId,
 		serverDir:  serverDir,
+		chunkSock:  chunkSock,
 		token:      token,
 		conn:       conn,
 		vm:         vm,
@@ -101,6 +114,12 @@ func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, 
 		lock:       fileLock,
 		onError:    onError,
 	}, nil
+}
+
+func (o *Orchestrate) Port() uint {
+	o.procMu.Lock()
+	defer o.procMu.Unlock()
+	return o.port
 }
 
 // objectsBaseUrl converts the server WS/HTTP URL into http(s)://host/servers/<id>/objects.
@@ -120,6 +139,10 @@ func objectsBaseUrl(u *url.URL, serverId string) *url.URL {
 
 func (o *Orchestrate) filesDir() string {
 	return filepath.Join(o.serverDir, "files")
+}
+
+func (o *Orchestrate) chunkSockPath() string {
+	return o.chunkSock
 }
 
 func (o *Orchestrate) Close() {

@@ -17,6 +17,7 @@
 
 ### Kinda important
 
+- Handle `SIGTERM`/`SIGINT` gracefully when hosting: emit `ActionStop` instead of immediately canceling `machineCtx` so `stateStopping` can stop the MC server, flush uploads, and send `stop_hosting` before exiting (with a second signal forcing immediate exit)
 - Do local symlinking per MC version for all of `libraries/`, `versions/`, and `.fabric/`
 - Think about batching deletes to make sure they are not all a single request
 
