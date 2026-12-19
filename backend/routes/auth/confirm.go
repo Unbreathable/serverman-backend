@@ -9,8 +9,9 @@ import (
 )
 
 type ConfirmRequest struct {
-	UUID  string `json:"uuid"`
-	Token string `json:"token"`
+	UUID     string `json:"uuid"`
+	Username string `json:"username"`
+	Token    string `json:"token"`
 }
 
 type ConfirmResponse struct {
@@ -23,11 +24,11 @@ func confirm(a *auth.Auth) echo.HandlerFunc {
 		if err := c.Bind(&req); err != nil {
 			return localization.ErrInvalidRequest.Base(err)
 		}
-		if req.UUID == "" || req.Token == "" {
+		if req.UUID == "" || req.Token == "" || req.Username == "" {
 			return localization.ErrInvalidRequest
 		}
 
-		token, err := a.RedeemChallenge(req.UUID, req.Token)
+		token, err := a.RedeemChallenge(req.UUID, req.Username, req.Token)
 		if err != nil {
 			return err
 		}

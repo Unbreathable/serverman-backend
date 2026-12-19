@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"os"
 	"slices"
@@ -16,6 +18,7 @@ import (
 	"github.com/dgraph-io/ristretto/v2"
 	"github.com/labstack/echo/v4"
 	"gorm.io/gorm"
+	"resty.dev/v3"
 )
 
 var log = lutil.NewLogger("auth")
@@ -36,7 +39,8 @@ type Challenge struct {
 }
 
 type Auth struct {
-	srv *services.Services
+	client *resty.Client
+	srv    *services.Services
 
 	// UUID -> *Challenge
 	challenges *ristretto.Cache[string, *Challenge]
@@ -47,7 +51,8 @@ type Auth struct {
 
 func NewAuth(s *services.Services) *Auth {
 	a := &Auth{
-		srv: s,
+		srv:    s,
+		client: resty.New(),
 	}
 
 	s.DB.AutoMigrate(&Account{})
@@ -91,11 +96,14 @@ func (a *Auth) NewChallenge(mcUuid string) (*Challenge, error) {
 		return nil, localization.ErrInvalidRequest.Base(err)
 	}
 
-	// TODO: Actually do some kind of request
+	// This is specifically in the format Mojang expects
+	b := make([]byte, 16) // 32 hex chars (128 bits of entropy)
+	_, _ = rand.Read(b)
+	challenge := hex.EncodeToString(b)
 
 	ch := &Challenge{
 		UUID:      id,
-		Challenge: util.RandomToken(32),
+		Challenge: challenge,
 		Token:     util.RandomToken(32),
 	}
 	a.challenges.SetWithTTL(mcUuid, ch, 1, challengeDuration)
@@ -104,7 +112,7 @@ func (a *Auth) NewChallenge(mcUuid string) (*Challenge, error) {
 }
 
 // RedeemChallenge redeems an open challenge for the auth.
-func (a *Auth) RedeemChallenge(mcUuid, challengeToken string) (string, error) {
+func (a *Auth) RedeemChallenge(mcUuid, mcUsername, challengeToken string) (string, error) {
 	ch, ok := a.challenges.Get(mcUuid)
 	if !ok || ch.attempts.Add(1) >= 5 {
 		return "", localization.ErrAuthForbidden
@@ -114,7 +122,9 @@ func (a *Auth) RedeemChallenge(mcUuid, challengeToken string) (string, error) {
 	}
 	a.challenges.Del(mcUuid)
 
-	// TODO: Verify with the MC session API
+	if err := a.callHasJoined(mcUuid, mcUsername, ch.Challenge); err != nil {
+		return "", err
+	}
 
 	var account Account
 	if err := a.srv.DB.Transaction(func(tx *gorm.DB) error {
@@ -125,14 +135,16 @@ func (a *Auth) RedeemChallenge(mcUuid, challengeToken string) (string, error) {
 
 			account = Account{
 				ID:       ch.UUID,
-				Username: "test-" + util.RandomToken(4), // TODO: Update this
+				Username: mcUsername,
 			}
 			if err := tx.Create(&account).Error; err != nil {
 				return err
 			}
 		}
 
-		// TODO: Update username if it changed
+		if account.Username != mcUsername {
+			return tx.Model(&Account{}).Where("id = ?", mcUuid).Update("username", mcUsername).Error
+		}
 		return nil
 	}); err != nil {
 		return "", err
