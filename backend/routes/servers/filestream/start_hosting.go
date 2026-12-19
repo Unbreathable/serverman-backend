@@ -6,8 +6,12 @@ import (
 )
 
 func StartHosting(ctx *neoroute.OkCtx[Data]) error {
-	data := ctx.Session().Data()
-	if !data.Server.Lock(data.OwnToken) {
+	data, err := ensureBridgeAdapter(ctx.Session())
+	if err != nil {
+		return err
+	}
+
+	if !data.Server.Lock(data.OwnToken, data.BridgeAdapter) {
 		return localization.ErrNotYourServer
 	}
 	return ctx.RespondOk()

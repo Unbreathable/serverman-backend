@@ -17,6 +17,7 @@ require (
 	github.com/zeebo/xxh3 v1.2.0
 	gorm.io/driver/postgres v1.6.2
 	gorm.io/gorm v1.31.2
+	resty.dev/v3 v3.0.0-rc.4
 )
 
 replace github.com/Unbreathable/serverman-backend/blockbucket => ../blockbucket
@@ -105,5 +106,4 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
-	resty.dev/v3 v3.0.0-rc.4 // indirect
 )

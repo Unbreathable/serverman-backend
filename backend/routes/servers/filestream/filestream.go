@@ -14,8 +14,21 @@ import (
 var log = lutil.NewLogger("filestream")
 
 type Data struct {
-	OwnToken string
-	Server   *servers.Server
+	OwnToken      string
+	Server        *servers.Server
+	BridgeAdapter neoroute.Adapter
+}
+
+func ensureBridgeAdapter(session *neoroute.Session[Data]) (Data, error) {
+	var data Data
+	var adaptErr error
+	session.UpdateData(func(d *Data) {
+		if d.BridgeAdapter == nil {
+			d.BridgeAdapter, adaptErr = session.Adapt()
+		}
+		data = *d
+	})
+	return data, adaptErr
 }
 
 // CreateTransporter builds the filestream Neoroute WebSocket transporter.
@@ -31,6 +44,9 @@ func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket
 	router.RouteOkNoRequest("start_hosting", StartHosting)
 	router.RouteOkNoRequest("stop_hosting", StopHosting)
 	router.RouteOkNoRequest("server_ready", ServerReady)
+
+	router.RouteNoResponse("bridge_send", SendToBridge)
+	router.RouteNoResponse("bridge_terminate", TerminateBridge)
 
 	handler, transporter := websocket_transporter.NewTransporter(router, websocket_transporter.Config[Data]{
 		HandshakeFunc: func(r *http.Request) (Data, bool) {

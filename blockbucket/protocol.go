@@ -31,6 +31,28 @@ type WelcomeEvent struct {
 	Token   string `msg:"token"`
 }
 
+//msgp:tuple BridgePacketEvent
+type BridgePacketEvent struct {
+	ID     *string `msg:"id"` // Only set in packets to the PC hosting the server
+	Seq    int64   `msg:"seq"`
+	Packet []byte  `msg:"packet"`
+}
+
+//msgp:tuple BridgeTerminatedEvent
+type BridgeTerminatedEvent struct{}
+
+//msgp:tuple BridgeSendRequest
+type BridgeSendRequest struct {
+	ID     *string `msg:"id"` // Only the PC hosting the server has to send this
+	Seq    int64   `msg:"seq"`
+	Packet []byte  `msg:"packet"`
+}
+
+//msgp:tuple BridgeCloseRequest
+type BridgeCloseRequest struct {
+	ID string `msg:"id"` // The id of the connection you want to close
+}
+
 //msgp:tuple BatchGetRequest
 type BatchGetRequest struct {
 	Keys []BlobKey `msg:"keys"`

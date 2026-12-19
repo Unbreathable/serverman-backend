@@ -235,6 +235,418 @@ func (z *BatchSetResponse) Msgsize() (s int) {
 }
 
 // DecodeMsg implements msgp.Decodable
+func (z *BridgeCloseRequest) DecodeMsg(dc *msgp.Reader) (err error) {
+	var zb0001 uint32
+	zb0001, err = dc.ReadArrayHeader()
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 1 {
+		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+		return
+	}
+	z.ID, err = dc.ReadString()
+	if err != nil {
+		err = msgp.WrapError(err, "ID")
+		return
+	}
+	return
+}
+
+// EncodeMsg implements msgp.Encodable
+func (z BridgeCloseRequest) EncodeMsg(en *msgp.Writer) (err error) {
+	// array header, size 1
+	err = en.Append(0x91)
+	if err != nil {
+		return
+	}
+	err = en.WriteString(z.ID)
+	if err != nil {
+		err = msgp.WrapError(err, "ID")
+		return
+	}
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z BridgeCloseRequest) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 1
+	o = append(o, 0x91)
+	o = msgp.AppendString(o, z.ID)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *BridgeCloseRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 1 {
+		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+		return
+	}
+	z.ID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ID")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z BridgeCloseRequest) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.ID)
+	return
+}
+
+// DecodeMsg implements msgp.Decodable
+func (z *BridgePacketEvent) DecodeMsg(dc *msgp.Reader) (err error) {
+	var zb0001 uint32
+	zb0001, err = dc.ReadArrayHeader()
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	if dc.IsNil() {
+		err = dc.ReadNil()
+		if err != nil {
+			err = msgp.WrapError(err, "ID")
+			return
+		}
+		z.ID = nil
+	} else {
+		if z.ID == nil {
+			z.ID = new(string)
+		}
+		*z.ID, err = dc.ReadString()
+		if err != nil {
+			err = msgp.WrapError(err, "ID")
+			return
+		}
+	}
+	z.Seq, err = dc.ReadInt64()
+	if err != nil {
+		err = msgp.WrapError(err, "Seq")
+		return
+	}
+	z.Packet, err = dc.ReadBytes(z.Packet)
+	if err != nil {
+		err = msgp.WrapError(err, "Packet")
+		return
+	}
+	return
+}
+
+// EncodeMsg implements msgp.Encodable
+func (z *BridgePacketEvent) EncodeMsg(en *msgp.Writer) (err error) {
+	// array header, size 3
+	err = en.Append(0x93)
+	if err != nil {
+		return
+	}
+	if z.ID == nil {
+		err = en.WriteNil()
+		if err != nil {
+			return
+		}
+	} else {
+		err = en.WriteString(*z.ID)
+		if err != nil {
+			err = msgp.WrapError(err, "ID")
+			return
+		}
+	}
+	err = en.WriteInt64(z.Seq)
+	if err != nil {
+		err = msgp.WrapError(err, "Seq")
+		return
+	}
+	err = en.WriteBytes(z.Packet)
+	if err != nil {
+		err = msgp.WrapError(err, "Packet")
+		return
+	}
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *BridgePacketEvent) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 3
+	o = append(o, 0x93)
+	if z.ID == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendString(o, *z.ID)
+	}
+	o = msgp.AppendInt64(o, z.Seq)
+	o = msgp.AppendBytes(o, z.Packet)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *BridgePacketEvent) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.ID = nil
+	} else {
+		if z.ID == nil {
+			z.ID = new(string)
+		}
+		*z.ID, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "ID")
+			return
+		}
+	}
+	z.Seq, bts, err = msgp.ReadInt64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Seq")
+		return
+	}
+	z.Packet, bts, err = msgp.ReadBytesBytes(bts, z.Packet)
+	if err != nil {
+		err = msgp.WrapError(err, "Packet")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *BridgePacketEvent) Msgsize() (s int) {
+	s = 1
+	if z.ID == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.StringPrefixSize + len(*z.ID)
+	}
+	s += msgp.Int64Size + msgp.BytesPrefixSize + len(z.Packet)
+	return
+}
+
+// DecodeMsg implements msgp.Decodable
+func (z *BridgeSendRequest) DecodeMsg(dc *msgp.Reader) (err error) {
+	var zb0001 uint32
+	zb0001, err = dc.ReadArrayHeader()
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	if dc.IsNil() {
+		err = dc.ReadNil()
+		if err != nil {
+			err = msgp.WrapError(err, "ID")
+			return
+		}
+		z.ID = nil
+	} else {
+		if z.ID == nil {
+			z.ID = new(string)
+		}
+		*z.ID, err = dc.ReadString()
+		if err != nil {
+			err = msgp.WrapError(err, "ID")
+			return
+		}
+	}
+	z.Seq, err = dc.ReadInt64()
+	if err != nil {
+		err = msgp.WrapError(err, "Seq")
+		return
+	}
+	z.Packet, err = dc.ReadBytes(z.Packet)
+	if err != nil {
+		err = msgp.WrapError(err, "Packet")
+		return
+	}
+	return
+}
+
+// EncodeMsg implements msgp.Encodable
+func (z *BridgeSendRequest) EncodeMsg(en *msgp.Writer) (err error) {
+	// array header, size 3
+	err = en.Append(0x93)
+	if err != nil {
+		return
+	}
+	if z.ID == nil {
+		err = en.WriteNil()
+		if err != nil {
+			return
+		}
+	} else {
+		err = en.WriteString(*z.ID)
+		if err != nil {
+			err = msgp.WrapError(err, "ID")
+			return
+		}
+	}
+	err = en.WriteInt64(z.Seq)
+	if err != nil {
+		err = msgp.WrapError(err, "Seq")
+		return
+	}
+	err = en.WriteBytes(z.Packet)
+	if err != nil {
+		err = msgp.WrapError(err, "Packet")
+		return
+	}
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *BridgeSendRequest) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 3
+	o = append(o, 0x93)
+	if z.ID == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendString(o, *z.ID)
+	}
+	o = msgp.AppendInt64(o, z.Seq)
+	o = msgp.AppendBytes(o, z.Packet)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *BridgeSendRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.ID = nil
+	} else {
+		if z.ID == nil {
+			z.ID = new(string)
+		}
+		*z.ID, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "ID")
+			return
+		}
+	}
+	z.Seq, bts, err = msgp.ReadInt64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Seq")
+		return
+	}
+	z.Packet, bts, err = msgp.ReadBytesBytes(bts, z.Packet)
+	if err != nil {
+		err = msgp.WrapError(err, "Packet")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *BridgeSendRequest) Msgsize() (s int) {
+	s = 1
+	if z.ID == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.StringPrefixSize + len(*z.ID)
+	}
+	s += msgp.Int64Size + msgp.BytesPrefixSize + len(z.Packet)
+	return
+}
+
+// DecodeMsg implements msgp.Decodable
+func (z *BridgeTerminatedEvent) DecodeMsg(dc *msgp.Reader) (err error) {
+	var zb0001 uint32
+	zb0001, err = dc.ReadArrayHeader()
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 0 {
+		err = msgp.ArrayError{Wanted: 0, Got: zb0001}
+		return
+	}
+	return
+}
+
+// EncodeMsg implements msgp.Encodable
+func (z BridgeTerminatedEvent) EncodeMsg(en *msgp.Writer) (err error) {
+	// array header, size 0
+	err = en.Append(0x90)
+	if err != nil {
+		return
+	}
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z BridgeTerminatedEvent) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 0
+	o = append(o, 0x90)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *BridgeTerminatedEvent) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 0 {
+		err = msgp.ArrayError{Wanted: 0, Got: zb0001}
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z BridgeTerminatedEvent) Msgsize() (s int) {
+	s = 1
+	return
+}
+
+// DecodeMsg implements msgp.Decodable
 func (z *DisconnectedEvent) DecodeMsg(dc *msgp.Reader) (err error) {
 	var zb0001 uint32
 	zb0001, err = dc.ReadArrayHeader()

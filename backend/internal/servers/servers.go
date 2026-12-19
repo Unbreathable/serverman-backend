@@ -33,6 +33,8 @@ type Server struct {
 	ready       bool
 	expiryTimer *time.Timer
 	objectLocks [256]sync.Mutex
+
+	BridgeRegistry *neoroute.AdapterRegistry
 }
 
 func NewServer(id string, serverDir string) (*Server, error) {
@@ -50,21 +52,23 @@ func NewServer(id string, serverDir string) (*Server, error) {
 	}
 
 	return &Server{
-		ID:      id,
-		VM:      vm,
-		Storage: str,
-		Events:  neoroute.NewAdapterRegistry(),
+		ID:             id,
+		VM:             vm,
+		Storage:        str,
+		Events:         neoroute.NewAdapterRegistry(),
+		BridgeRegistry: neoroute.NewAdapterRegistry(),
 	}, nil
 }
 
 func (s *Server) Close() {
 	_ = s.VM.Close()
 	_ = s.Storage.Close()
+	s.CloseBridge()
 	s.Events.DisconnectAll()
 }
 
 // Lock locks the server to one user, returning whether we used the token to lock.
-func (s *Server) Lock(token string) bool {
+func (s *Server) Lock(token string, adapter neoroute.Adapter) bool {
 	s.lockMu.Lock()
 	defer s.lockMu.Unlock()
 
@@ -73,6 +77,7 @@ func (s *Server) Lock(token string) bool {
 	}
 
 	s.lockToken = token
+	s.OpenBridge(adapter)
 	if s.expiryTimer != nil {
 		_ = s.Events.Broadcast(CreateReconnectedEvent(blockbucket.ReconnectedEvent{}))
 		s.expiryTimer.Stop()
@@ -127,6 +132,7 @@ func (s *Server) Unlock(token string) {
 
 	s.lockToken = ""
 	s.ready = false
+	s.CloseBridge()
 	if s.expiryTimer != nil {
 		s.expiryTimer.Stop()
 		s.expiryTimer = nil
@@ -162,6 +168,7 @@ func (s *Server) OnDisconnect(token string) {
 		s.lockToken = ""
 		s.ready = false
 		s.expiryTimer = nil
+		s.CloseBridge()
 		s.lockMu.Unlock()
 
 		_ = s.Events.Broadcast(CreateExpiredEvent(blockbucket.ExpiredEvent{}))

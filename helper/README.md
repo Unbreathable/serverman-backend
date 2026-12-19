@@ -19,7 +19,6 @@
 
 - Do local symlinking per MC version for all of `libraries/`, `versions/`, and `.fabric/`
 - Think about batching deletes to make sure they are not all a single request
-- Fix the entire error chain: Sync errors -> stop the server
 
 ### Wanna still do
 

@@ -8,9 +8,11 @@ import (
 var (
 	ServerEvents = neoroute.NewEventRegistry()
 
-	CreateDisconnectedEvent = ServerEvents.Register[blockbucket.DisconnectedEvent]("disconnected")
-	CreateReconnectedEvent  = ServerEvents.Register[blockbucket.ReconnectedEvent]("reconnected")
-	CreateExpiredEvent      = ServerEvents.Register[blockbucket.ExpiredEvent]("expired")
-	CreateServerReadyEvent  = ServerEvents.Register[blockbucket.ServerReadyEvent]("server_ready")
-	CreateWelcomeEvent      = ServerEvents.Register[blockbucket.WelcomeEvent]("welcome")
+	CreateDisconnectedEvent     = ServerEvents.Register[blockbucket.DisconnectedEvent]("disconnected")
+	CreateReconnectedEvent      = ServerEvents.Register[blockbucket.ReconnectedEvent]("reconnected")
+	CreateExpiredEvent          = ServerEvents.Register[blockbucket.ExpiredEvent]("expired")
+	CreateServerReadyEvent      = ServerEvents.Register[blockbucket.ServerReadyEvent]("server_ready")
+	CreateWelcomeEvent          = ServerEvents.Register[blockbucket.WelcomeEvent]("welcome")
+	CreateBridgePacketEvent     = ServerEvents.Register[*blockbucket.BridgePacketEvent]("bridge_packet")
+	CreateBridgeTerminatedEvent = ServerEvents.Register[blockbucket.BridgeTerminatedEvent]("bridge_terminated")
 )

@@ -27,3 +27,8 @@ var (
 	ErrAccountNotFound = basic(http.StatusNotFound, "server.account_not_found")
 	ErrHashMismatch    = basic(http.StatusBadRequest, "server.hash_mismatch")
 )
+
+// Bridge errors
+var (
+	ErrBridgeForbidden = basic(http.StatusForbidden, "bridge.forbidden")
+)
