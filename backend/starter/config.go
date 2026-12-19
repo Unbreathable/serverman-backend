@@ -17,9 +17,14 @@ func BuildMagicConfig() magic.Config {
 			pg := postgres.NewDriver("postgres:18").NewDatabase("serverman")
 			ctx.Register(pg)
 
+			env := "dev"
+			if ctx.Profile() == "prod" {
+				env = "prod"
+			}
+
 			port := ctx.ValuePort(8080)
 			ctx.WithEnvironment(mconfig.Environment{
-				"ENVIRONMENT":       mconfig.ValueStatic("dev"),
+				"ENVIRONMENT":       mconfig.ValueStatic(env),
 				"MINIMUM_LOG_LEVEL": mconfig.ValueStatic("debug"),
 				"BACKEND_URL": mconfig.ValueWithBase([]mconfig.EnvironmentValue{port}, func(s []string) string {
 					return fmt.Sprintf("http://localhost:%s", s[0])
