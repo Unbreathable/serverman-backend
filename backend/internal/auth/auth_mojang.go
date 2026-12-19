@@ -5,11 +5,18 @@ import (
 	"strings"
 
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
+	"github.com/Unbreathable/serverman-backend/backend/util"
 )
 
-var MojangServerURL = "https://sessionserver.mojang.com/session/minecraft"
+const defaultMojangServerURL = "https://sessionserver.mojang.com/session/minecraft"
+
+var MojangServerURL = defaultMojangServerURL
 
 func (a *Auth) callHasJoined(uuid, username, challenge string) error {
+	if util.IsDev() && MojangServerURL == defaultMojangServerURL {
+		return nil
+	}
+
 	var body struct {
 		ID   string `json:"id"`   // UUID without dashes (permanent account ID)
 		Name string `json:"name"` // Canonical username

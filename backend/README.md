@@ -31,6 +31,8 @@ go run . --run <スクリプト名>
 - **`create-account`** — DBにアカウントを作成する
   - `Username`（必須）: Minecraftのユーザー名
   - `UUID`（任意）: MinecraftのUUID（空欄の場合はランダム生成）
+- **`create-session`** — 既存アカウント用の開発セッショントークンを発行する（バックエンド起動中・dev環境のみ）
+  - `Account username or UUID`（必須）: アカウントのユーザー名またはUUID
 - **`create-server`** — 既存アカウント用にサーバーを作成する（オーナーは自動的にメンバーに追加される）
   - `Server name`（必須）: サーバー名
   - `Owner UUID or username`（必須）: オーナーのUUIDまたはユーザー名

@@ -54,6 +54,7 @@ func BuildMagicConfig() magic.Config {
 		StartFunction: Start,
 		Scripts: []scripting.Script{
 			scripting.CreateScript("create-account", "Create an account in the database.", CreateAccount),
+			scripting.CreateScript("create-session", "Create a dev session token for an existing account.", CreateSession),
 			scripting.CreateScript("create-server", "Create a server for an existing account.", CreateServer),
 			scripting.CreateScript("add-member", "Add an account as a member of a server.", AddMember),
 			scripting.CreateScript("wipe", "Reset the database and remove local server data directories.", Wipe),

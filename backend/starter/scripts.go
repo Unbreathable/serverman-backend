@@ -2,6 +2,7 @@ package starter
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
 	"github.com/Unbreathable/serverman-backend/backend/internal/services"
 	"gorm.io/gorm"
+	"resty.dev/v3"
 )
 
 type CreateAccountArgs struct {
@@ -43,6 +45,58 @@ func CreateAccount(args CreateAccountArgs) (auth.Account, error) {
 
 	fmt.Printf("Created account %s (%s)\n", account.Username, account.ID)
 	return account, nil
+}
+
+type CreateSessionArgs struct {
+	Account string `prompt:"Account username or UUID" validate:"required"`
+}
+
+func CreateSession(args CreateSessionArgs) (string, error) {
+	svcs := services.Connect()
+
+	account, err := resolveAccount(svcs.DB, args.Account)
+	if err != nil {
+		return "", err
+	}
+
+	client := resty.New().SetBaseURL(os.Getenv("BACKEND_URL"))
+	defer client.Close()
+
+	var ch struct {
+		Challenge string `json:"challenge"`
+		Token     string `json:"token"`
+	}
+	resp, err := client.R().
+		SetBody(map[string]string{"uuid": account.ID.String()}).
+		SetResult(&ch).
+		Post("/auth/challenge")
+	if err != nil {
+		return "", fmt.Errorf("request challenge: %w", err)
+	}
+	if resp.StatusCode() != http.StatusOK {
+		return "", fmt.Errorf("request challenge failed (%d): %s", resp.StatusCode(), resp.String())
+	}
+
+	var confirm struct {
+		Token string `json:"token"`
+	}
+	resp, err = client.R().
+		SetBody(map[string]string{
+			"uuid":     account.ID.String(),
+			"username": account.Username,
+			"token":    ch.Token,
+		}).
+		SetResult(&confirm).
+		Post("/auth/confirm")
+	if err != nil {
+		return "", fmt.Errorf("confirm challenge: %w", err)
+	}
+	if resp.StatusCode() != http.StatusOK {
+		return "", fmt.Errorf("confirm challenge failed (%d): %s", resp.StatusCode(), resp.String())
+	}
+
+	fmt.Printf("Session token for %s (%s):\n%s\n", account.Username, account.ID, confirm.Token)
+	return confirm.Token, nil
 }
 
 type CreateServerArgs struct {
