@@ -20,7 +20,7 @@ func TestMachine_CheckingErrorWindsDown(t *testing.T) {
 
 	events := make(chan StateEvent, 4)
 	dir := t.TempDir()
-	m, err := CreateMachine(ctx, u, "hello", dir, filepath.Join(dir, "server"), func(ev StateEvent) {
+	m, err := CreateMachine(ctx, u, "hello", dir, filepath.Join(dir, "server"), "", func(ev StateEvent) {
 		events <- ev
 	})
 	require.NoError(t, err)

@@ -24,7 +24,7 @@ func stateConnectionLost(ctx context.Context, d *data, emit func(input)) (Server
 		attemptCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 
-		srv, done, ev, err := connectFilestream(attemptCtx, d, d.token, emit)
+		srv, done, ev, err := connectFilestream(attemptCtx, d, d.token, d.authToken, emit)
 		if err != nil {
 			log.Warn("reconnect attempt failed", "err", err)
 			return "", false

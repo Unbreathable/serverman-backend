@@ -32,14 +32,14 @@ func init() {
 
 func main() {
 	rawURL := flag.String("url", "", "server URL (required)")
-	id := flag.String("id", "", "ID of the server to pull")
-	// Until account system is implemented, we just hardcode it here
-	accountId := "test"
+	id := flag.String("id", "", "ID of the server to pull (required)")
+	accountId := flag.String("account", "test", "UUID of the minecraft account (required)")
+	token := flag.String("token", "", "auth token for the server (required)")
 	flag.Parse()
 
 	if *rawURL == "" || *id == "" {
 		flag.Usage()
-		lutil.Fatal(log, "-url and -id are required")
+		lutil.Fatal(log, "-url, and -id are required. -account and -token should also be set when connecting to a real server.")
 	}
 
 	parsedURL, err := url.Parse(*rawURL)
@@ -52,7 +52,7 @@ func main() {
 		lutil.Fatal(log, "resolve config dir", "err", err)
 	}
 	rootDir := filepath.Join(configDir, directoryName)
-	serverDir := filepath.Join(configDir, directoryName, "servers", accountId, *id)
+	serverDir := filepath.Join(configDir, directoryName, "servers", *accountId, *id)
 	if err := os.MkdirAll(serverDir, 0o755); err != nil {
 		lutil.Fatal(log, "create server dir", "dir", serverDir, "err", err)
 	}
@@ -75,7 +75,7 @@ func main() {
 		}
 	}
 
-	machine, err := CreateMachine(ctx, parsedURL, *id, rootDir, serverDir, sendEvent)
+	machine, err := CreateMachine(ctx, parsedURL, *id, rootDir, serverDir, *token, sendEvent)
 	if err != nil {
 		lutil.Fatal(log, "create machine", "err", err)
 	}

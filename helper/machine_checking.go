@@ -12,7 +12,7 @@ import (
 
 // connectFilestream connects to the filestream WebSocket, wires all server event handlers,
 // waits for the initial WelcomeEvent, and starts a disconnect watcher.
-func connectFilestream(ctx context.Context, d *data, token string, emit func(input)) (*connector.FileStreamConnector, chan struct{}, blockbucket.WelcomeEvent, error) {
+func connectFilestream(ctx context.Context, d *data, token, authToken string, emit func(input)) (*connector.FileStreamConnector, chan struct{}, blockbucket.WelcomeEvent, error) {
 	srv := connector.NewFileStreamConnector(client.Config{
 		ErrorHandler: func(err error) {
 			log.Error("sending went wrong", "err", err)
@@ -22,6 +22,7 @@ func connectFilestream(ctx context.Context, d *data, token string, emit func(inp
 	u := d.url.JoinPath("servers", "filestream")
 	q := u.Query()
 	q.Set("id", d.serverId)
+	q.Set("auth-token", authToken)
 	if token != "" {
 		q.Set("token", token)
 	}
@@ -84,7 +85,7 @@ func watchFilestreamDisconnect(d *data, srv *connector.FileStreamConnector, done
 
 // stateChecking connects to the filestream WebSocket server.
 func stateChecking(ctx context.Context, d *data, emit func(input)) (ServerState, error) {
-	srv, done, ev, err := connectFilestream(ctx, d, "", emit)
+	srv, done, ev, err := connectFilestream(ctx, d, "", d.authToken, emit)
 	if err != nil {
 		return StateError, err
 	}

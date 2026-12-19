@@ -152,6 +152,7 @@ type data struct {
 	serverId  string
 	rootDir   string
 	serverDir string
+	authToken string
 	url       *url.URL
 	cancel    context.CancelFunc
 
@@ -189,13 +190,14 @@ func (d *data) cleanup() {
 	})
 }
 
-func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverDir string, onChange func(StateEvent)) (*state.Machine[ServerState, input, *data], error) {
+func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverDir, authToken string, onChange func(StateEvent)) (*state.Machine[ServerState, input, *data], error) {
 	machineCtx, cancel := context.WithCancel(ctx)
 	d := &data{
 		ctx:       machineCtx,
 		serverId:  serverId,
 		rootDir:   rootDir,
 		serverDir: serverDir,
+		authToken: authToken,
 		url:       url,
 		cancel:    cancel,
 	}

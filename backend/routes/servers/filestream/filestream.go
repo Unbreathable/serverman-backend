@@ -2,6 +2,7 @@ package filestream
 
 import (
 	"net/http"
+	"uuid"
 
 	"github.com/Liphium/lutil"
 	websocket_transporter "github.com/Liphium/neoroute/transporter/websocket/v2"
@@ -9,6 +10,7 @@ import (
 	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
+	"github.com/Unbreathable/serverman-backend/backend/util"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 )
 
@@ -52,11 +54,32 @@ func CreateTransporter(mgr *servers.ServerManager, a *auth.Auth) (http.HandlerFu
 
 	handler, transporter := websocket_transporter.NewTransporter(router, websocket_transporter.Config[Data]{
 		HandshakeFunc: func(r *http.Request) (Data, bool) {
-			// TODO: Auth (verify access to the server)
-
-			id := r.URL.Query().Get("id")
-			if id == "" || len(id) > 100 || mgr == nil {
+			if a == nil || mgr == nil {
 				return Data{}, false
+			}
+			id := r.URL.Query().Get("id")
+			if id == "" || len(id) > 100 {
+				return Data{}, false
+			}
+
+			// Do auth if we are in production
+			if !util.IsDev() {
+				accountID, err := a.IsValidAccount(r.URL.Query().Get("auth-token"))
+				if err != nil {
+					return Data{}, false
+				}
+
+				serverUUID, err := uuid.Parse(id)
+				if err != nil {
+					return Data{}, false
+				}
+
+				if err := mgr.Services.DB.
+					WithContext(r.Context()).
+					Where("server_id = ? AND account_id = ?", serverUUID, accountID).
+					First(&servers.ServerMember{}).Error; err != nil {
+					return Data{}, false
+				}
 			}
 
 			server, err := mgr.GetOrOpen(id)

@@ -158,8 +158,14 @@ func (a *Auth) RedeemChallenge(mcUuid, mcUsername, challengeToken string) (strin
 	return token, nil
 }
 
-func (a *Auth) IsValidAccount() bool {
-	return false
+func (a *Auth) IsValidAccount(token string) (uuid.UUID, error) {
+	id, ok := a.sessions.Get(token)
+	if !ok {
+		return uuid.Nil(), localization.ErrAuthForbidden
+	}
+	a.sessions.SetWithTTL(token, id, 1, sessionDuration)
+
+	return id, nil
 }
 
 func (a *Auth) Middleware() echo.MiddlewareFunc {

@@ -1,9 +1,10 @@
 package auth
 
 import (
-	"errors"
 	"net/http"
 	"strings"
+
+	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 )
 
 var MojangServerURL = "https://sessionserver.mojang.com/session/minecraft"
@@ -24,7 +25,7 @@ func (a *Auth) callHasJoined(uuid, username, challenge string) error {
 		return err
 	}
 	if res.StatusCode() != http.StatusOK || body.ID != strings.ReplaceAll(uuid, "-", "") || body.Name != username {
-		return errors.New("invalid")
+		return localization.ErrAuthForbidden
 	}
 	return nil
 }
