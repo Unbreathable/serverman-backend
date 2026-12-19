@@ -25,6 +25,7 @@ type NotificationSyncer struct {
 	filesDir string
 	uploader *Uploader
 	watcher  *fsnotify.Watcher
+	syncWg   sync.WaitGroup
 
 	onError func(error)
 	mu      sync.Mutex
@@ -41,21 +42,48 @@ func (n *NotificationSyncer) Start(ctx context.Context, onError func(error)) err
 	}
 
 	var err error
-	n.watcher, err = fsnotify.NewWatcher()
+	n.watcher, err = fsnotify.NewBufferedWatcher(4096)
 	if err != nil {
 		return fmt.Errorf("fsnotify: %w", err)
-	}
-	if err := n.watchTree(n.filesDir); err != nil {
-		_ = n.watcher.Close()
-		return fmt.Errorf("watch tree: %w", err)
 	}
 
 	n.timers = make(map[string]*time.Timer)
 	n.retries = make(map[string]int)
 
+	watchCtx, cancel := context.WithCancel(ctx)
+	n.syncWg.Add(1)
+	defer n.syncWg.Done()
+
 	go func() {
 		defer n.stopAllTimers()
 		defer n.watcher.Close()
+		defer func() {
+			// Keep draining watcher events until all in-flight watchTree calls finish.
+			// On Windows, fsnotify's single internal goroutine handles both Events and Add(),
+			// so closing or stopping reads while Add() is in flight can deadlock it.
+			done := make(chan struct{})
+			go func() {
+				n.syncWg.Wait()
+				close(done)
+			}()
+			for {
+				select {
+				case <-done:
+					return
+				case _, ok := <-n.watcher.Events:
+					if !ok {
+						<-done
+						return
+					}
+				case _, ok := <-n.watcher.Errors:
+					if !ok {
+						<-done
+						return
+					}
+				}
+			}
+		}()
+		defer cancel()
 
 		for {
 			select {
@@ -66,33 +94,43 @@ func (n *NotificationSyncer) Start(ctx context.Context, onError func(error)) err
 				onError(err)
 				return
 
-			case <-ctx.Done():
+			case <-watchCtx.Done():
 				return
 
 			case event, ok := <-n.watcher.Events:
 				if !ok {
 					return
 				}
-				n.handleEvent(ctx, event)
+				n.handleEvent(watchCtx, event)
 			}
 		}
 	}()
 
+	// Start watching here to make sure we don't pile up on events for the Windows backend of fsnotify
+	if err := n.watchTree(n.filesDir); err != nil {
+		cancel()
+		return fmt.Errorf("watch tree: %w", err)
+	}
 	return nil
 }
 
 func (n *NotificationSyncer) handleEvent(ctx context.Context, event fsnotify.Event) {
 	if event.Has(fsnotify.Create) {
 		if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
-			if err := n.watchTree(event.Name); err != nil {
-				log.Warn("watch new dir failed", "dir", event.Name, "err", err)
-			}
-			// Schedule any files created inside the new dir before the watch was attached.
-			_ = filepath.WalkDir(event.Name, func(p string, d fs.DirEntry, err error) error {
-				if err == nil && !d.IsDir() {
-					n.schedule(ctx, p, syncDebounceWindow)
+
+			// We need to offload this to a different goroutine to make sure we don't block the watcher (Windows backend issues)
+			dir := event.Name
+			n.syncWg.Go(func() {
+				if err := n.watchTree(dir); err != nil {
+					log.Warn("watch new dir failed", "dir", dir, "err", err)
 				}
-				return nil
+				// Schedule any files created inside the new dir before the watch was attached.
+				_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+					if err == nil && !d.IsDir() {
+						n.schedule(ctx, p, syncDebounceWindow)
+					}
+					return nil
+				})
 			})
 			return
 		}
@@ -120,7 +158,7 @@ func (n *NotificationSyncer) schedule(ctx context.Context, path string, delay ti
 
 	var timer *time.Timer
 	timer = time.AfterFunc(delay, func() {
-		if err := n.syncPath(ctx, path, rel); err != nil && ctx.Err() == nil {
+		if err := n.syncPath(path, rel); err != nil && ctx.Err() == nil {
 			n.mu.Lock()
 
 			n.retries[path]++
@@ -148,7 +186,7 @@ func (n *NotificationSyncer) schedule(ctx context.Context, path string, delay ti
 	n.timers[path] = timer
 }
 
-func (n *NotificationSyncer) syncPath(ctx context.Context, fullPath, relPath string) error {
+func (n *NotificationSyncer) syncPath(fullPath, relPath string) error {
 	objectId := blockbucket.FileObjectId(relPath)
 
 	info, err := os.Stat(fullPath)
@@ -177,6 +215,8 @@ func (n *NotificationSyncer) stopAllTimers() {
 // Flush implements [Syncer]. It stops all pending debounce timers, flushes any in-flight
 // batched uploads, and immediately uploads/deletes the pending paths via UploadFilesImmediate.
 func (n *NotificationSyncer) Flush(ctx context.Context) error {
+	n.syncWg.Wait()
+
 	n.mu.Lock()
 	files := make([]FileUpload, 0, len(n.timers))
 	for path, t := range n.timers {
