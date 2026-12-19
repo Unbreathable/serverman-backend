@@ -27,7 +27,7 @@ func SetupRoutes(ctx internal.RouteContext, g *echo.Group) *websocket_transporte
 	}
 
 	mgr := servers.NewServerManager(ctx.Services, dataDir)
-	hook, transporter := filestream.CreateTransporter(mgr)
+	hook, transporter := filestream.CreateTransporter(mgr, ctx.Auth)
 
 	g.Any("/filestream", echo.WrapHandler(hook))
 

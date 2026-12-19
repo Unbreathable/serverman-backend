@@ -68,7 +68,7 @@ func Start() {
 
 // doSchemaGeneration generates the schema for Neoroute and exits or just does nothing basically.
 func doSchemaGeneration() {
-	_, transporter := filestream.CreateTransporter(nil)
+	_, transporter := filestream.CreateTransporter(nil, nil)
 
 	g := neoschema.NewGenerator()
 	g.Transporter("fileStream", transporter)

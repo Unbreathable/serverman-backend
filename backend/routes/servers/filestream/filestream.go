@@ -6,6 +6,7 @@ import (
 	"github.com/Liphium/lutil"
 	websocket_transporter "github.com/Liphium/neoroute/transporter/websocket/v2"
 	"github.com/Liphium/neoroute/v2"
+	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
@@ -34,7 +35,7 @@ func ensureBridgeAdapter(session *neoroute.Session[Data]) (Data, error) {
 // CreateTransporter builds the filestream Neoroute WebSocket transporter.
 //
 // mgr may be nil when only building the transporter for schema generation.
-func CreateTransporter(mgr *servers.ServerManager) (http.HandlerFunc, *websocket_transporter.Transporter[Data]) {
+func CreateTransporter(mgr *servers.ServerManager, a *auth.Auth) (http.HandlerFunc, *websocket_transporter.Transporter[Data]) {
 	router := neoroute.NewRouter(neoroute.Config[Data]{
 		ErrorHandler: localization.NeoErrorHandler[Data](log),
 	})

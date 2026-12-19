@@ -146,6 +146,10 @@ func (a *Auth) RedeemChallenge(mcUuid, challengeToken string) (string, error) {
 	return token, nil
 }
 
+func (a *Auth) IsValidAccount() bool {
+	return false
+}
+
 func (a *Auth) Middleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {

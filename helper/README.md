@@ -7,11 +7,106 @@
 3. こういうメッセージが出るはず：
 
 ```sh
-5:04PM INF helper > control socket listening path=<some-path>.sock
+{"path":"/tmp/kkg-3718057896-control.sock"}
 ```
 
 4. このpathの部分をコッピー (`<some-path>.sock`のところ)
 5. 何かのツールでそのUnixSocketとつながって、`{"state": "available"}`が出たら、`host`でサーバーをスタートできる
+
+## Unix Socketでのやり取り
+
+Helperからは状態が変わるたびに1行のJSONが送られてくる。ユーザーからはコマンド（改行区切りのテキスト）を送る。
+
+- `port` は `started` と `bridged` の状態でのみ含まれる（例: `{"state":"started","port":25565}`）
+- `error` の状態では `error` 属性にエラーメッセージが入る（例: `{"state":"error","error":"..."}`）
+
+### サーバーをホストする場合の例
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant H as Helper
+
+    H->>U: {"state":"checking"}
+    H->>U: {"state":"available"}
+    U->>H: host
+    H->>U: {"state":"sync"}
+    opt EULAに未同意の場合
+        H->>U: {"state":"eula"}
+        U->>H: accept
+    end
+    H->>U: {"state":"starting"}
+    H->>U: {"state":"started","port":25565}
+    U->>H: stop
+    H->>U: {"state":"stopping"}
+    H->>U: {"state":"exiting"}
+```
+
+### ブリッジで参加する場合の例
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant H as Helper
+
+    H->>U: {"state":"checking"}
+    H->>U: {"state":"hosted"}
+    U->>H: join
+    H->>U: {"state":"bridging"}
+    H->>U: {"state":"bridged","port":54321}
+    U->>H: stop
+    H->>U: {"state":"exiting"}
+```
+
+## 状態遷移図
+
+```mermaid
+stateDiagram-v2
+    [*] --> checking
+
+    state "待機" as Idle {
+        checking --> available : 自動
+        checking --> waiting : 自動
+        checking --> hosted : 自動
+        available --> waiting : 自動
+        available --> hosted : 自動
+        waiting --> hosted : 自動
+        waiting --> available : 自動
+        hosted --> available : 自動
+    }
+
+    state "ホスト" as Hosting {
+        sync --> eula : 自動
+        sync --> starting : 自動
+        eula --> starting : accept
+        starting --> started : 自動
+        starting --> stopping : 自動
+        started --> connection_lost : 自動
+        connection_lost --> started : 自動
+        started --> stopping : stop / 自動
+    }
+
+    state "ブリッジ" as Bridging {
+        bridging --> bridged : 自動
+    }
+
+    available --> sync : host
+    hosted --> bridging : join
+
+    Hosting --> Idle : 自動
+    Idle --> exiting : stop
+    Hosting --> exiting : stop / 自動
+    Bridging --> exiting : stop / 自動
+
+    Idle --> error : 自動
+    Hosting --> error : 自動
+    Bridging --> error : 自動
+
+    error --> [*]
+    exiting --> [*]
+```
+
+※ `started` 以外の状態では `stop` で直接 `exiting` に遷移する。
 
 ## TODO
 
