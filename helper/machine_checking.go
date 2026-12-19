@@ -40,6 +40,9 @@ func connectFilestream(ctx context.Context, d *data, token string, emit func(inp
 	srv.OnServerReady(func(c *client.Ctx, _ blockbucket.ServerReadyEvent) {
 		emit(input{Event: EventServerReady})
 	})
+	srv.OnHostingStarted(func(c *client.Ctx, _ blockbucket.HostingStartedEvent) {
+		emit(input{Event: EventHostingStarted})
+	})
 
 	result := make(chan blockbucket.WelcomeEvent, 1)
 	srv.OnWelcome(func(c *client.Ctx, ev blockbucket.WelcomeEvent) {

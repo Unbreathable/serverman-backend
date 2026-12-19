@@ -24,6 +24,9 @@ type ExpiredEvent struct{}
 //msgp:tuple ServerReadyEvent
 type ServerReadyEvent struct{}
 
+//msgp:tuple HostingStartedEvent
+type HostingStartedEvent struct{}
+
 //msgp:tuple WelcomeEvent
 type WelcomeEvent struct {
 	Hosted  bool   `msg:"hosted"`

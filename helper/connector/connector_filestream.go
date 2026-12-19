@@ -67,6 +67,10 @@ func (c *FileStreamConnector) OnServerReady(handler func(c *client.Ctx, data blo
 	c.client.Receive("server_ready", handler)
 }
 
+func (c *FileStreamConnector) OnHostingStarted(handler func(c *client.Ctx, data blockbucket.HostingStartedEvent)) {
+	c.client.Receive("hosting_started", handler)
+}
+
 func (c *FileStreamConnector) OnWelcome(handler func(c *client.Ctx, data blockbucket.WelcomeEvent)) {
 	c.client.Receive("welcome", handler)
 }

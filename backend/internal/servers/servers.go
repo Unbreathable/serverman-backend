@@ -84,6 +84,7 @@ func (s *Server) Lock(token string, adapter neoroute.Adapter) bool {
 		s.expiryTimer = nil
 	} else {
 		s.ready = false
+		_ = s.Events.Broadcast(CreateHostingStartedEvent(blockbucket.HostingStartedEvent{}))
 	}
 	return true
 }

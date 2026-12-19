@@ -76,6 +76,7 @@ type Event string
 const (
 	EventExpired               Event = "expired"
 	EventDisconnected          Event = "disconnected"
+	EventHostingStarted        Event = "hosting_started"
 	EventReconnected           Event = "reconnected"
 	EventServerReady           Event = "server_ready"
 	EventConnectionLost        Event = "connection_lost"
@@ -208,6 +209,8 @@ func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverD
 		)).
 		State(StateAvailable, createCleanup(StateAvailable), transitions(StateAvailable,
 			when(EventConnectionLost).to(StateError),
+			when(EventHostingStarted).to(StateWaiting),
+			when(EventServerReady).to(StateHosted),
 			when(ActionStop).to(StateExiting),
 			when(ActionHost).to(StateSync),
 		)).
@@ -261,15 +264,10 @@ func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverD
 			when(EventConnectionLost, EventExpired).to(StateError),
 			when(ActionStop).to(StateExiting),
 		)).
-		State(StateBridgeBroken, createCleanup(StateBridgeBroken), transitions(StateBridgeBroken,
-			when(ActionRetry).to(StateBridging),
-			when(ActionStop).to(StateExiting),
-			when(EventConnectionLost, EventExpired).to(StateError),
-		)).
 		State(StateBridged, nil, transitions(StateBridged,
 			when(ActionStop).to(StateExiting),
 			when(EventConnectionLost, EventExpired).to(StateError),
-			when(EventBridgeExited).to(StateBridgeBroken),
+			when(EventBridgeExited).to(StateExiting),
 		))
 	if onChange != nil {
 		builder.OnChange(func(next ServerState, err error) {
