@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Liphium/lutil"
+	"github.com/Unbreathable/serverman-backend/helper/util"
 )
 
 var mcLog = lutil.NewLogger("minecraft")
@@ -50,6 +51,16 @@ func (o *Orchestrate) StartServer(ctx context.Context, onExit func(error)) error
 	}); err != nil {
 		o.procMu.Unlock()
 		return fmt.Errorf("edit server properties: %w", err)
+	}
+
+	// In dev mode: offline mode false
+	if util.DevMode {
+		if err := o.EditServerProperties(map[string]string{
+			"online-mode": "false",
+		}); err != nil {
+			o.procMu.Unlock()
+			return fmt.Errorf("edit server properties: %w", err)
+		}
 	}
 
 	cmd := exec.Command(o.javaBin, "-Xms1G", "-Xmx4G", "-jar", o.serverJar, "nogui")

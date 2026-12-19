@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"github.com/Liphium/lutil"
+	"github.com/Unbreathable/serverman-backend/helper/util"
 )
 
 const directoryName = "kukiage-helper"
@@ -35,7 +36,9 @@ func main() {
 	id := flag.String("id", "", "ID of the server to pull (required)")
 	accountId := flag.String("account", "test", "UUID of the minecraft account (required)")
 	token := flag.String("token", "", "auth token for the server (required)")
+	dev := flag.Bool("dev", false, "developer mode (server offline mode, etc.)")
 	flag.Parse()
+	util.DevMode = *dev
 
 	if *rawURL == "" || *id == "" {
 		flag.Usage()
