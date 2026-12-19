@@ -7,7 +7,10 @@ import (
 	"github.com/Liphium/magic/v4"
 	"github.com/Liphium/magic/v4/mconfig"
 	"github.com/Liphium/magic/v4/scripting"
+	"github.com/spf13/pflag"
 )
+
+var uuidsFlag = pflag.String("uuids", "", "comma-separated list of allowed Minecraft UUIDs")
 
 // BuildMagicConfig defines the development services and environment for Magic.
 func BuildMagicConfig() magic.Config {
@@ -23,7 +26,7 @@ func BuildMagicConfig() magic.Config {
 			}
 
 			port := ctx.ValuePort(8080)
-			ctx.WithEnvironment(mconfig.Environment{
+			envVars := mconfig.Environment{
 				"ENVIRONMENT":       mconfig.ValueStatic(env),
 				"MINIMUM_LOG_LEVEL": mconfig.ValueStatic("debug"),
 				"BACKEND_URL": mconfig.ValueWithBase([]mconfig.EnvironmentValue{port}, func(s []string) string {
@@ -40,7 +43,11 @@ func BuildMagicConfig() magic.Config {
 				"POSTGRES_PASSWORD": pg.Password(),
 				"POSTGRES_DB":       mconfig.ValueStatic("serverman"),
 				"POSTGRES_SSLMODE":  mconfig.ValueStatic("disable"),
-			})
+			}
+			if *uuidsFlag != "" {
+				envVars["ALLOWED_UUIDS"] = mconfig.ValueStatic(*uuidsFlag)
+			}
+			ctx.WithEnvironment(envVars)
 
 			_ = ctx.LoadSecretsToEnvironment(".env")
 		},

@@ -28,9 +28,6 @@ const (
 	sessionDuration   = time.Hour * 12
 )
 
-// So not just anyone can create an account
-var allowedUUIDs = strings.Split(os.Getenv("ALLOWED_UUIDS"), ",")
-
 type Challenge struct {
 	UUID      uuid.UUID
 	Challenge string
@@ -83,7 +80,14 @@ func NewAuth(s *services.Services) *Auth {
 }
 
 func IsUUIDAllowed(uuid string) bool {
-	return util.IsDev() || slices.Contains(allowedUUIDs, uuid)
+	if util.IsDev() {
+		return true
+	}
+	raw := os.Getenv("ALLOWED_UUIDS")
+	if raw == "" {
+		return false
+	}
+	return slices.Contains(strings.Split(raw, ","), uuid)
 }
 
 // NewChallenge creates a new challenge for logging in with a Minecraft account
