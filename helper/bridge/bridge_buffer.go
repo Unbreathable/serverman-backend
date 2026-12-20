@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	DefaultMaxPending = 20
-	DefaultWriteQueue = 64
+	DefaultMaxPending = 100
+	DefaultWriteQueue = 100
 )
 
 var (

@@ -7,7 +7,7 @@ BACKEND_URL="${BACKEND_URL%/}"
 if [[ -n "${NRC_ACCOUNTS_FILE:-}" ]]; then
   ACCOUNTS_FILE="$NRC_ACCOUNTS_FILE"
 elif [[ "$(uname -s)" == "Darwin" ]]; then
-  ACCOUNTS_FILE="$HOME/Library/Application Support/noriskclientv3/accounts.json"
+  ACCOUNTS_FILE="$HOME/Library/Application Support/gg.norisk.NoRiskClientV3/accounts.json"
 else
   ACCOUNTS_FILE="$HOME/.local/share/noriskclientv3/accounts.json"
 fi

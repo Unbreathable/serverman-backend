@@ -148,17 +148,17 @@ func TestBridgeBuffer_ClonesPayloads(t *testing.T) {
 
 func TestBridgeBuffer_ExceedsMaxPendingClosesConn(t *testing.T) {
 	dst := &mockWriteCloser{}
-	buf := NewBridgeBuffer(dst) // default maxPending = 20
+	buf := NewBridgeBuffer(dst)
 
-	// Queue 20 out-of-order packets (seqs 2..21).
-	for i := uint8(2); i <= 21; i++ {
-		require.NoError(t, buf.Push(i, []byte("x")))
+	// Queue DefaultMaxPending out-of-order packets (seqs 2..DefaultMaxPending+1).
+	for i := range DefaultMaxPending {
+		require.NoError(t, buf.Push(uint8(2+i), []byte("x")))
 	}
-	assert.Equal(t, 20, buf.Pending())
+	assert.Equal(t, DefaultMaxPending, buf.Pending())
 	assert.False(t, dst.isClosed())
 
-	// 21st queued packet triggers close and ErrBufferFull.
-	err := buf.Push(22, []byte("overflow"))
+	// Next queued packet triggers close and ErrBufferFull.
+	err := buf.Push(uint8(2+DefaultMaxPending), []byte("overflow"))
 	require.ErrorIs(t, err, ErrBufferFull)
 	assert.True(t, dst.isClosed())
 	assert.Equal(t, 1, dst.closeCount())
