@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,6 +24,9 @@ const (
 	defaultMCVersion = "26.3"
 	chunkModJarName  = "serverman-chunks.jar"
 )
+
+//go:embed serverman-chunks.jar
+var embeddedChunkModJar []byte
 
 // SetupServer ensures Java, Fabric Server JAR, Fabric API mod, and the chunk mod are ready.
 func (o *Orchestrate) SetupServer(ctx context.Context, runtimesDir string) error {
@@ -59,7 +63,7 @@ func (o *Orchestrate) IsEULAAccepted() bool {
 	if err != nil {
 		return false
 	}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		if strings.EqualFold(strings.TrimSpace(line), "eula=true") {
 			return true
 		}
@@ -237,14 +241,8 @@ func ensureFabricAPI(ctx context.Context, client *resty.Client, modsDir, mcVersi
 }
 
 func ensureChunkMod(modsDir string) error {
-	src, err := os.Open(chunkModJarName)
-	if err != nil {
-		return fmt.Errorf("required %s not found in working directory: %w", chunkModJarName, err)
-	}
-	defer src.Close()
-
 	destPath := filepath.Join(modsDir, chunkModJarName)
-	return writeStream(destPath, 0o644, src)
+	return os.WriteFile(destPath, embeddedChunkModJar, 0o644)
 }
 
 func fetchJSON(ctx context.Context, client *resty.Client, targetURL string, out any) error {

@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MOD_DIR="$SCRIPT_DIR/../chunk-intercept-mod"
-OUT_JAR="$SCRIPT_DIR/serverman-chunks.jar"
+OUT_JAR="$SCRIPT_DIR/orchestrate/serverman-chunks.jar"
 
 java_major() {
     "$1" -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -n 1
