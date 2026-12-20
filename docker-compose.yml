@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${SERVICE_USER_POSTGRES}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      POSTGRES_DB: ${POSTGRES_DB:-serverman}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "80"
+    environment:
+      SERVICE_FQDN_BACKEND_80: ${SERVICE_FQDN_BACKEND_80}
+      ENVIRONMENT: ${ENVIRONMENT:-prod}
+      MINIMUM_LOG_LEVEL: ${MINIMUM_LOG_LEVEL:-info}
+      LISTEN: 0.0.0.0
+      PORT: 80
+      DATA_DIRECTORY: /data
+      ALLOWED_UUIDS: ${ALLOWED_UUIDS:-}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${SERVICE_USER_POSTGRES}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      POSTGRES_DB: ${POSTGRES_DB:-serverman}
+      POSTGRES_SSLMODE: disable
+    volumes:
+      - backend_data:/data
+
+volumes:
+  postgres_data:
+  backend_data:

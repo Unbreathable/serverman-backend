@@ -59,7 +59,7 @@ func CreateSession(args CreateSessionArgs) (string, error) {
 		return "", err
 	}
 
-	client := resty.New().SetBaseURL(os.Getenv("BACKEND_URL"))
+	client := resty.New().SetBaseURL(fmt.Sprintf("http://localhost:%s", os.Getenv("PORT")))
 	defer client.Close()
 
 	var ch struct {

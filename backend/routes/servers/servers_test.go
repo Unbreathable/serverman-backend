@@ -1,6 +1,7 @@
 package servers_test
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"testing"
@@ -50,7 +51,7 @@ func loginClient(t *testing.T, baseURL, mcUUID string) *resty.Client {
 func TestServersE2E(t *testing.T) {
 	require.NoError(t, magic.GetTestRunner().RunInstruction(mconfig.InstructionClearTables))
 
-	baseURL := os.Getenv("BACKEND_URL")
+	baseURL := fmt.Sprintf("http://localhost:%s", os.Getenv("PORT"))
 	svcs := services.Connect()
 
 	ownerUUID := uuid.New().String()

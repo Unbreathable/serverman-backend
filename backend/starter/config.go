@@ -1,8 +1,6 @@
 package starter
 
 import (
-	"fmt"
-
 	"github.com/Liphium/magic/pkg/databases/postgres"
 	"github.com/Liphium/magic/v4"
 	"github.com/Liphium/magic/v4/mconfig"
@@ -29,11 +27,8 @@ func BuildMagicConfig() magic.Config {
 			envVars := mconfig.Environment{
 				"ENVIRONMENT":       mconfig.ValueStatic(env),
 				"MINIMUM_LOG_LEVEL": mconfig.ValueStatic("debug"),
-				"BACKEND_URL": mconfig.ValueWithBase([]mconfig.EnvironmentValue{port}, func(s []string) string {
-					return fmt.Sprintf("http://localhost:%s", s[0])
-				}),
-				"LISTEN": mconfig.ValueStatic("localhost"),
-				"PORT":   port,
+				"LISTEN":            mconfig.ValueStatic("localhost"),
+				"PORT":              port,
 
 				"DATA_DIRECTORY": mconfig.ValueStatic("./data"),
 

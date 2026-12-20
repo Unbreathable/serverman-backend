@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,7 +53,7 @@ func TestAuthE2E(t *testing.T) {
 	iauth.MojangServerURL = mojang.URL
 	t.Cleanup(func() { iauth.MojangServerURL = prevURL })
 
-	client := resty.New().SetBaseURL(os.Getenv("BACKEND_URL"))
+	client := resty.New().SetBaseURL(fmt.Sprintf("http://localhost:%s", os.Getenv("PORT")))
 	defer client.Close()
 
 	// Request challenge
