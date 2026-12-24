@@ -7,8 +7,10 @@ import (
 	"time"
 
 	client "github.com/Liphium/neoroute/client/sdk/v2"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/bridge"
+	"github.com/Unbreathable/serverman-backend/helper/connector"
 )
 
 const bridgeDialTimeout = 2 * time.Second
@@ -23,6 +25,10 @@ type hostBridgeConn struct {
 }
 
 func (o *Orchestrate) StartBridge() {
+	pgo.Allow(connector.PermOnBridgeAborted)
+	pgo.AllowLib("sync", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Liphium/neoroute/client/sdk/v2")
+	pgo.Allow(connector.PermOnBridgePacket)
+
 	o.bridgeMu.Lock()
 	o.bridgeClosed = false
 	if o.bridgeConns == nil {

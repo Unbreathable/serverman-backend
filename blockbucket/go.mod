@@ -3,6 +3,7 @@ module github.com/Unbreathable/serverman-backend/blockbucket
 go 1.27.4
 
 require (
+	github.com/Liphium/pgo v0.2.0
 	github.com/Unbreathable/hdiff-go v0.0.1-rc.2
 	github.com/dgraph-io/badger/v4 v4.9.6
 	github.com/stretchr/testify v1.12.1

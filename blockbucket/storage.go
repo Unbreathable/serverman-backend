@@ -3,6 +3,15 @@ package blockbucket
 import (
 	"errors"
 	"io"
+
+	"github.com/Liphium/pgo"
+)
+
+var (
+	PermStorageRead   = pgo.Perm()
+	PermStorageWrite  = pgo.Perm()
+	PermStorageDelete = pgo.Perm()
+	PermStorageClose  = pgo.Perm()
 )
 
 var (

@@ -1,3 +1,5 @@
+github.com/Liphium/pgo v0.2.0 h1:wl52cpSLtHvJ8THZhJaJPZA2CP5dkiMfDmLrvwmmvuI=
+github.com/Liphium/pgo v0.2.0/go.mod h1:u5je8AyQnUsdmmemF7L03eazM/uaG8A39/vBHSeSrzA=
 github.com/Unbreathable/hdiff-go v0.0.1-rc.2 h1:2PtqWcxf4BbSu/czQpzbzPwaIPvFMbT+97qv/32zKd4=
 github.com/Unbreathable/hdiff-go v0.0.1-rc.2/go.mod h1:XVQR5BKvXhwPtiwwro/TPOLf+k8ogP0dPAlWQbmB9D0=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=

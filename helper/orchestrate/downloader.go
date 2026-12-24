@@ -8,9 +8,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/util"
 	"resty.dev/v3"
+)
+
+var (
+	PermDownload      = pgo.Perm()
+	PermDownloadClose = pgo.Perm()
 )
 
 const (
@@ -49,6 +55,8 @@ type Downloader struct {
 
 // NewDownloader creates a Downloader targeting baseURL (e.g. http://host/servers/<id>/objects).
 func NewDownloader(baseURL *url.URL, token string, store blockbucket.Storage) *Downloader {
+	pgo.AllowLib("resty.dev/v3", "github.com/Unbreathable/serverman-backend/helper/util", "context", "golang.org/x/sync/semaphore", "github.com/Liphium/lutil", "sync")
+
 	copied := *baseURL
 	d := &Downloader{
 		baseURL:  &copied,
@@ -70,6 +78,9 @@ func NewDownloader(baseURL *url.URL, token string, store blockbucket.Storage) *D
 // Download enqueues a single blob download and blocks until it is stored or ctx is canceled.
 // Concurrent requests for the same key and expected hash are deduplicated.
 func (d *Downloader) Download(ctx context.Context, req DownloadRequest) error {
+	pgo.AllowLib("sync", "time", "github.com/Unbreathable/serverman-backend/helper/util", "context", "golang.org/x/sync/semaphore")
+	pgo.Uses(PermDownload)
+
 	d.mu.Lock()
 	if existing, ok := d.inFlight[req.Key]; ok && existing.hash == req.ExpectedHash {
 		d.mu.Unlock()
@@ -107,6 +118,9 @@ func (d *Downloader) Download(ctx context.Context, req DownloadRequest) error {
 // DownloadAll deduplicates reqs by key+hash and dispatches batched and direct downloads in parallel.
 // Only non-nil errors are returned.
 func (d *Downloader) DownloadAll(reqs []DownloadRequest) []util.BatchOutput[DownloadRequest] {
+	pgo.AllowLib("sync")
+	pgo.Uses(PermDownload)
+
 	seen := make(map[string]struct{}, len(reqs))
 	batched := make([]DownloadRequest, 0, len(reqs))
 	directReqs := make([]DownloadRequest, 0, len(reqs))
@@ -163,12 +177,17 @@ func (d *Downloader) DownloadAll(reqs []DownloadRequest) []util.BatchOutput[Down
 
 // Close stops the worker pool and closes the HTTP client.
 func (d *Downloader) Close() error {
+	pgo.AllowLib("sync", "time", "github.com/Unbreathable/serverman-backend/helper/util", "resty.dev/v3")
+	pgo.Uses(PermDownloadClose)
+
 	d.batcher.Close()
 	d.jobPool.Close()
 	return d.client.Close()
 }
 
 func (d *Downloader) fetchSingle(ctx context.Context, req DownloadRequest) error {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "resty.dev/v3", "net/url")
+
 	resp, err := d.client.R().
 		SetContext(ctx).
 		SetHeader("Server-Token", d.token).
@@ -187,6 +206,8 @@ func (d *Downloader) fetchSingle(ctx context.Context, req DownloadRequest) error
 }
 
 func (d *Downloader) fetchBatch(ctx context.Context, reqs []DownloadRequest) error {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "resty.dev/v3", "net/url")
+
 	keys := make([]blockbucket.BlobKey, len(reqs))
 	for i, req := range reqs {
 		keys[i] = req.Key

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Liphium/pgo"
 	"github.com/dgraph-io/badger/v4"
 	"github.com/dgraph-io/badger/v4/options"
 	"github.com/zeebo/xxh3"
@@ -57,6 +58,8 @@ type BadgerStorage struct {
 
 // lockKey locks the mutex for this specific key and returns the unlock the mutex for the given key.
 func (b *BadgerStorage) lockKey(key BlobKey) func() {
+	pgo.AllowLib("sync")
+
 	h := fnv.New32a()
 	h.Write([]byte(key))
 	mu := &b.locks[h.Sum32()%uint32(len(b.locks))]
@@ -65,6 +68,8 @@ func (b *BadgerStorage) lockKey(key BlobKey) func() {
 }
 
 func NewBadgerStorage(dir string) (*BadgerStorage, error) {
+	pgo.AllowLib("os", "github.com/dgraph-io/badger/v4", "context", "sync")
+
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("create storage dir: %w", err)
 	}
@@ -94,6 +99,8 @@ func NewBadgerStorage(dir string) (*BadgerStorage, error) {
 
 // gcLoop starts the garbage collection loop. We compact the entire thing every 30 seconds since we expect high throughput on chunks generally.
 func (b *BadgerStorage) gcLoop(ctx context.Context) {
+	pgo.AllowLib("time", "github.com/dgraph-io/badger/v4")
+
 	defer b.wg.Done()
 
 	ticker := time.NewTicker(30 * time.Second)
@@ -119,6 +126,9 @@ func (b *BadgerStorage) gcLoop(ctx context.Context) {
 //
 // This method is concurrency safe.
 func (b *BadgerStorage) Put(key BlobKey, r io.Reader) (int64, error) {
+	pgo.AllowLib("io", "sync", "github.com/dgraph-io/badger/v4", "github.com/tinylib/msgp/msgp")
+	pgo.Uses(PermStorageWrite)
+
 	if strings.ContainsRune(string(key), '\x00') {
 		return 0, ErrInvalidKey
 	}
@@ -210,6 +220,8 @@ func (b *BadgerStorage) Put(key BlobKey, r io.Reader) (int64, error) {
 }
 
 func unmarshalMeta(item *badger.Item) (FileMeta, error) {
+	pgo.AllowLib("github.com/dgraph-io/badger/v4")
+
 	var meta FileMeta
 	err := item.Value(func(val []byte) error {
 		_, err := meta.UnmarshalMsg(val)
@@ -219,6 +231,8 @@ func unmarshalMeta(item *badger.Item) (FileMeta, error) {
 }
 
 func (b *BadgerStorage) getMeta(key BlobKey) (FileMeta, error) {
+	pgo.AllowLib("github.com/dgraph-io/badger/v4")
+
 	var meta FileMeta
 	err := b.db.View(func(txn *badger.Txn) error {
 		item, err := txn.Get(metaKey(key))
@@ -232,6 +246,8 @@ func (b *BadgerStorage) getMeta(key BlobKey) (FileMeta, error) {
 }
 
 func (b *BadgerStorage) setMeta(key BlobKey, meta FileMeta) error {
+	pgo.AllowLib("github.com/dgraph-io/badger/v4", "github.com/tinylib/msgp/msgp")
+
 	data, err := meta.MarshalMsg(nil)
 	if err != nil {
 		return fmt.Errorf("marshal meta: %w", err)
@@ -243,6 +259,9 @@ func (b *BadgerStorage) setMeta(key BlobKey, meta FileMeta) error {
 
 // Get implements [Storage].
 func (b *BadgerStorage) Get(key BlobKey) (BlobReader, error) {
+	pgo.AllowLib("github.com/dgraph-io/badger/v4")
+	pgo.Uses(PermStorageRead)
+
 	if strings.ContainsRune(string(key), '\x00') {
 		return nil, ErrInvalidKey
 	}
@@ -275,6 +294,9 @@ func (b *BadgerStorage) Get(key BlobKey) (BlobReader, error) {
 // Each found key is written as a length-prefixed frame:
 // [uint16 keyLen][key bytes][int64 valSize][val bytes].
 func (b *BadgerStorage) GetStream(keys []BlobKey, w io.Writer) error {
+	pgo.AllowLib("github.com/dgraph-io/badger/v4")
+	pgo.Uses(PermStorageRead)
+
 	seen := make(map[BlobKey]struct{}, len(keys))
 	var hdr [10]byte
 
@@ -332,6 +354,9 @@ func (b *BadgerStorage) GetStream(keys []BlobKey, w io.Writer) error {
 
 // PutStream implements [Storage].
 func (b *BadgerStorage) PutStream(r io.Reader) ([]StreamPutResult, error) {
+	pgo.AllowLib("github.com/dgraph-io/badger/v4", "github.com/zeebo/xxh3", "io", "github.com/tinylib/msgp/msgp")
+	pgo.Uses(PermStorageWrite)
+
 	var lenBuf [2]byte
 	var sizeBuf [8]byte
 
@@ -433,6 +458,9 @@ func (b *BadgerStorage) PutStream(r io.Reader) ([]StreamPutResult, error) {
 
 // Exists implements [Storage].
 func (b *BadgerStorage) Exists(key BlobKey) (bool, error) {
+	pgo.AllowLib("github.com/dgraph-io/badger/v4")
+	pgo.Uses(PermStorageRead)
+
 	if strings.ContainsRune(string(key), '\x00') {
 		return false, ErrInvalidKey
 	}
@@ -449,6 +477,9 @@ func (b *BadgerStorage) Exists(key BlobKey) (bool, error) {
 
 // Delete implements [Storage].
 func (b *BadgerStorage) Delete(key BlobKey) error {
+	pgo.AllowLib("github.com/dgraph-io/badger/v4", "sync")
+	pgo.Uses(PermStorageDelete)
+
 	if strings.ContainsRune(string(key), '\x00') {
 		return ErrInvalidKey
 	}
@@ -474,6 +505,8 @@ func (b *BadgerStorage) Delete(key BlobKey) error {
 
 // deleteChunks deletes everything of a file until chunks (parameter) within the given transaction.
 func (b *BadgerStorage) deleteChunks(tx *badger.Txn, key BlobKey, version int64, chunks int32) error {
+	pgo.AllowLib("github.com/dgraph-io/badger/v4")
+
 	for i := range chunks {
 		if err := tx.Delete(chunkKey(key, version, i)); err != nil {
 			return fmt.Errorf("delete chunk %d: %w", i, err)
@@ -484,6 +517,9 @@ func (b *BadgerStorage) deleteChunks(tx *badger.Txn, key BlobKey, version int64,
 
 // DeletePrefix implements [Storage].
 func (b *BadgerStorage) DeletePrefix(prefix string) error {
+	pgo.AllowLib("github.com/dgraph-io/badger/v4")
+	pgo.Uses(PermStorageDelete)
+
 	if prefix == "" || strings.ContainsRune(prefix, '\x00') {
 		return ErrInvalidKey
 	}
@@ -492,6 +528,9 @@ func (b *BadgerStorage) DeletePrefix(prefix string) error {
 
 // Close implements [Storage].
 func (b *BadgerStorage) Close() error {
+	pgo.AllowLib("sync", "github.com/dgraph-io/badger/v4")
+	pgo.Uses(PermStorageClose)
+
 	b.cancel()
 	b.wg.Wait()
 	return b.db.Close()

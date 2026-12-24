@@ -13,11 +13,19 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/util"
 	"github.com/dgraph-io/badger/v4"
 	"github.com/zeebo/xxh3"
 	"resty.dev/v3"
+)
+
+var (
+	PermUpload       = pgo.Perm()
+	PermUploadDelete = pgo.Perm()
+	PermUploadFlush  = pgo.Perm()
+	PermUploadClose  = pgo.Perm()
 )
 
 const (
@@ -47,6 +55,8 @@ type Uploader struct {
 // NewUploader creates an Uploader targeting baseURL (e.g. http://host/servers/<id>/objects).
 // If batchWindow <= 0, it defaults to uploadBatchWindow (50ms).
 func NewUploader(baseURL *url.URL, token string, store blockbucket.Storage, vm *blockbucket.VersionManager, batchWindow time.Duration) *Uploader {
+	pgo.AllowLib("resty.dev/v3", "github.com/Unbreathable/serverman-backend/helper/util", "context", "golang.org/x/sync/semaphore", "github.com/Liphium/lutil", "sync")
+
 	if batchWindow <= 0 {
 		batchWindow = uploadBatchWindow
 	}
@@ -75,6 +85,9 @@ func NewUploader(baseURL *url.URL, token string, store blockbucket.Storage, vm *
 //
 // Returns nil immediately if the file's hash matches the latest version in vm.
 func (u *Uploader) UploadFile(objectId blockbucket.ObjectId, filePath string) error {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/util", "context", "golang.org/x/sync/semaphore", "sync", "time", "io", "os", "github.com/zeebo/xxh3")
+	pgo.Uses(PermUpload)
+
 	unlock := u.lockPool.Lock(objectId)
 	defer unlock()
 
@@ -109,6 +122,8 @@ type FileUpload struct {
 //
 // Files that no longer exist on disk are deleted on the server.
 func (u *Uploader) UploadFilesImmediate(files []FileUpload) []util.BatchOutput[blockbucket.ObjectId] {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/util", "sync", "os", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/zeebo/xxh3", "io")
+	pgo.Uses(PermUpload)
 
 	// Lock the entire operation
 	ids := make([]blockbucket.ObjectId, len(files))
@@ -219,6 +234,9 @@ func (u *Uploader) UploadFilesImmediate(files []FileUpload) []util.BatchOutput[b
 //
 // Once confirmed by the server, it is promoted to CompleteBlobKey(objectId), removed from pending, and imported into vm.
 func (u *Uploader) UploadPending(objectId blockbucket.ObjectId) error {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/util", "github.com/zeebo/xxh3", "context", "golang.org/x/sync/semaphore", "sync", "time", "io")
+	pgo.Uses(PermUpload)
+
 	pendingKey := blockbucket.PendingBlobKey(objectId)
 	r, err := u.store.Get(pendingKey)
 	if err != nil {
@@ -249,6 +267,9 @@ func (u *Uploader) UploadPending(objectId blockbucket.ObjectId) error {
 
 // Delete deletes objectId on the server, removes its local blobs, and imports the delete version.
 func (u *Uploader) Delete(objectId blockbucket.ObjectId) error {
+	pgo.AllowLib("context", "sync", "github.com/Unbreathable/serverman-backend/helper/util", "golang.org/x/sync/semaphore")
+	pgo.Uses(PermUploadDelete)
+
 	return u.jobPool.Do(context.Background(), func(ctx context.Context) error {
 		return u.deleteLocked(ctx, objectId)
 	})
@@ -256,6 +277,9 @@ func (u *Uploader) Delete(objectId blockbucket.ObjectId) error {
 
 // Flush immediately flushes any coalesced batch and waits for all in-flight uploads to finish.
 func (u *Uploader) Flush(ctx context.Context) {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/util", "sync", "time")
+	pgo.Uses(PermUploadFlush)
+
 	u.batcher.SetImmediate(true)
 	u.batcher.Flush()
 	u.jobPool.Flush()
@@ -263,12 +287,17 @@ func (u *Uploader) Flush(ctx context.Context) {
 
 // Close stops the worker pool and closes the HTTP client.
 func (u *Uploader) Close() error {
+	pgo.AllowLib("sync", "time", "github.com/Unbreathable/serverman-backend/helper/util", "resty.dev/v3")
+	pgo.Uses(PermUploadClose)
+
 	u.batcher.Close()
 	u.jobPool.Close()
 	return u.client.Close()
 }
 
 func (u *Uploader) uploadLargeFileLocked(ctx context.Context, id blockbucket.ObjectId, hash, path string, size int64) error {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "os", "resty.dev/v3", "net/url")
+
 	completeKey := blockbucket.CompleteBlobKey(id)
 
 	// Try diffing if we already have an older version of this object locally.
@@ -305,6 +334,8 @@ func (u *Uploader) uploadLargeFileLocked(ctx context.Context, id blockbucket.Obj
 }
 
 func (u *Uploader) deleteLocked(ctx context.Context, objectId blockbucket.ObjectId) error {
+	pgo.AllowLib("resty.dev/v3", "net/url", "github.com/Unbreathable/serverman-backend/blockbucket")
+
 	resp, err := u.client.R().
 		SetContext(ctx).
 		SetHeader("Server-Token", u.token).
@@ -331,6 +362,8 @@ func (u *Uploader) deleteLocked(ctx context.Context, objectId blockbucket.Object
 }
 
 func (u *Uploader) uploadLargePendingLocked(ctx context.Context, objectId blockbucket.ObjectId, hash string) error {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "resty.dev/v3", "net/url")
+
 	pendingKey := blockbucket.PendingBlobKey(objectId)
 	r, err := u.store.Get(pendingKey)
 	if err != nil {
@@ -349,6 +382,8 @@ func (u *Uploader) uploadLargePendingLocked(ctx context.Context, objectId blockb
 }
 
 func (u *Uploader) batchSet(ctx context.Context, items []blockbucket.ObjectId) error {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "resty.dev/v3", "net/url", "io")
+
 	objectIds := make([]blockbucket.ObjectId, 0, len(items))
 	seen := make(map[blockbucket.ObjectId]struct{}, len(items))
 	for _, id := range items {
@@ -399,6 +434,8 @@ func (u *Uploader) batchSet(ctx context.Context, items []blockbucket.ObjectId) e
 // streamPendingAsComplete streams pending:<objectId> blobs framed under complete:<objectId>
 // in the same wire format expected by blockbucket.Storage.PutStream.
 func (u *Uploader) streamPendingAsComplete(objectIds []blockbucket.ObjectId, w io.Writer) error {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "io")
+
 	var hdr [10]byte
 	for _, objectId := range objectIds {
 		r, err := u.store.Get(blockbucket.PendingBlobKey(objectId))
@@ -436,6 +473,8 @@ func (u *Uploader) streamPendingAsComplete(objectIds []blockbucket.ObjectId, w i
 // only if pending still matches uploadedHash. If a newer revision overwrote pending
 // while the upload was in flight, pending is left intact for its own upload.
 func (u *Uploader) promotePending(objectId blockbucket.ObjectId, uploadedHash string) error {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket")
+
 	pendingKey := blockbucket.PendingBlobKey(objectId)
 	r, err := u.store.Get(pendingKey)
 	if err != nil {
@@ -458,6 +497,8 @@ func (u *Uploader) promotePending(objectId blockbucket.ObjectId, uploadedHash st
 }
 
 func (u *Uploader) sendPutFromFile(ctx context.Context, objectId blockbucket.ObjectId, filePath, hash string) (blockbucket.Version, error) {
+	pgo.AllowLib("os", "resty.dev/v3", "net/url", "github.com/Unbreathable/serverman-backend/blockbucket")
+
 	f, err := os.Open(filePath)
 	if err != nil {
 		return blockbucket.Version{}, fmt.Errorf("open %s: %w", filePath, err)
@@ -467,6 +508,8 @@ func (u *Uploader) sendPutFromFile(ctx context.Context, objectId blockbucket.Obj
 }
 
 func (u *Uploader) sendPatchFromStore(ctx context.Context, objectId blockbucket.ObjectId, patchKey blockbucket.BlobKey, hash string) (blockbucket.Version, error) {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "resty.dev/v3", "net/url")
+
 	r, err := u.store.Get(patchKey)
 	if err != nil {
 		return blockbucket.Version{}, fmt.Errorf("get patch %s: %w", patchKey, err)
@@ -476,6 +519,8 @@ func (u *Uploader) sendPatchFromStore(ctx context.Context, objectId blockbucket.
 }
 
 func (u *Uploader) sendObject(ctx context.Context, method string, objectId blockbucket.ObjectId, body io.Reader, hash string) (blockbucket.Version, error) {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "resty.dev/v3", "net/url")
+
 	req := u.client.R().
 		SetContext(ctx).
 		SetHeader("Server-Token", u.token).
@@ -509,6 +554,8 @@ func (u *Uploader) sendObject(ctx context.Context, method string, objectId block
 }
 
 func (u *Uploader) putFileToStore(blobKey blockbucket.BlobKey, filePath string) error {
+	pgo.AllowLib("os")
+
 	f, err := os.Open(filePath)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", filePath, err)
@@ -519,6 +566,8 @@ func (u *Uploader) putFileToStore(blobKey blockbucket.BlobKey, filePath string) 
 }
 
 func hashFile(filePath string) (string, int64, error) {
+	pgo.AllowLib("os", "io", "github.com/zeebo/xxh3", "github.com/Unbreathable/serverman-backend/blockbucket")
+
 	f, err := os.Open(filePath)
 	if err != nil {
 		return "", 0, err
