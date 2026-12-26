@@ -4,12 +4,19 @@ import (
 	"fmt"
 
 	"github.com/Liphium/neoroute/v2"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 )
 
 // VersionsSince returns all versions of objects that have been created since a given sequence number.
 func VersionsSince(ctx *neoroute.ResCtx[Data, *blockbucket.VersionsSinceResponse], req blockbucket.VersionsSinceRequest) error {
+	pgo.Allow(blockbucket.PermVersionsRead)
+	pgo.AllowLib(
+		"sync",
+		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
+		"github.com/Unbreathable/serverman-backend/blockbucket",
+	)
 	data := ctx.Session().Data()
 	if !data.Server.ValidateToken(data.OwnToken) {
 		return localization.ErrNotYourServer

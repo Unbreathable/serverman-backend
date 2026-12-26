@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/util"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
@@ -12,6 +13,14 @@ import (
 )
 
 func patchObject(c echo.Context) error {
+	pgo.Allow(blockbucket.PermStorageRead, blockbucket.PermStorageWrite, blockbucket.PermStorageDelete, blockbucket.PermVersionsWrite)
+	pgo.AllowLib(
+		"net/http",
+		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
+		"github.com/Unbreathable/serverman-backend/backend/internal/localization",
+		"github.com/Unbreathable/serverman-backend/backend/util",
+		"github.com/Unbreathable/serverman-backend/blockbucket",
+	)
 	objectId := blockbucket.ObjectId(c.Param("*"))
 	hash := c.Request().Header.Get("Object-Hash")
 	if hash == "" {

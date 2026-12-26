@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
@@ -21,6 +22,7 @@ type MemberAddResponse struct {
 
 func addMember(mgr *servers.ServerManager) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/localization", "gorm.io/gorm", "net/http", "uuid")
 		var req MemberAddRequest
 		if err := c.Bind(&req); err != nil {
 			return localization.ErrInvalidRequest.Base(err)
@@ -36,6 +38,7 @@ func addMember(mgr *servers.ServerManager) echo.HandlerFunc {
 
 		var account auth.Account
 		if err := mgr.Services.DB.WithContext(c.Request().Context()).Transaction(func(tx *gorm.DB) error {
+			pgo.AllowLib("gorm.io/gorm")
 			if err := tx.Where("username = ?", req.Name).First(&account).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					return localization.ErrAccountNotFound
@@ -59,6 +62,7 @@ func addMember(mgr *servers.ServerManager) echo.HandlerFunc {
 
 func removeMember(mgr *servers.ServerManager) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		pgo.AllowLib("gorm.io/gorm", "net/http")
 		memberId := c.Param("memberId")
 		if memberId == "" {
 			return localization.ErrInvalidRequest
@@ -79,6 +83,7 @@ func removeMember(mgr *servers.ServerManager) echo.HandlerFunc {
 }
 
 func checkMember(mgr *servers.ServerManager, c echo.Context) (servers.ServerMember, error) {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/auth", "gorm.io/gorm", "net/http")
 	var member servers.ServerMember
 	if err := mgr.Services.DB.
 		WithContext(c.Request().Context()).

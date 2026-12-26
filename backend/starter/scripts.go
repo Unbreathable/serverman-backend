@@ -11,6 +11,7 @@ import (
 
 	"github.com/Liphium/magic/v4/mconfig"
 	"github.com/Liphium/magic/v4/mrunner"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
 	"github.com/Unbreathable/serverman-backend/backend/internal/services"
@@ -24,6 +25,7 @@ type CreateAccountArgs struct {
 }
 
 func CreateAccount(args CreateAccountArgs) (auth.Account, error) {
+	pgo.AllowLib("uuid", "github.com/Unbreathable/serverman-backend/backend/internal/services", "gorm.io/gorm")
 	svcs := services.Connect()
 
 	id := uuid.New()
@@ -52,6 +54,7 @@ type CreateSessionArgs struct {
 }
 
 func CreateSession(args CreateSessionArgs) (string, error) {
+	pgo.AllowLib("os", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/services", "resty.dev/v3")
 	svcs := services.Connect()
 
 	account, err := resolveAccount(svcs.DB, args.Account)
@@ -105,6 +108,7 @@ type CreateServerArgs struct {
 }
 
 func CreateServer(args CreateServerArgs) (servers.ServerRecord, error) {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/services", "gorm.io/gorm")
 	svcs := services.Connect()
 
 	owner, err := resolveAccount(svcs.DB, args.Owner)
@@ -114,6 +118,7 @@ func CreateServer(args CreateServerArgs) (servers.ServerRecord, error) {
 
 	var server servers.ServerRecord
 	if err := svcs.DB.Transaction(func(tx *gorm.DB) error {
+		pgo.AllowLib("time", "gorm.io/gorm")
 		server = servers.ServerRecord{
 			Name:    strings.TrimSpace(args.Name),
 			OwnerID: owner.ID,
@@ -140,6 +145,7 @@ type AddMemberArgs struct {
 }
 
 func AddMember(args AddMemberArgs) error {
+	pgo.AllowLib("time", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/services", "gorm.io/gorm")
 	svcs := services.Connect()
 
 	serverID, err := uuid.Parse(strings.TrimSpace(args.ServerID))
@@ -165,6 +171,7 @@ func AddMember(args AddMemberArgs) error {
 }
 
 func Wipe(runner *mrunner.Runner) error {
+	pgo.AllowLib("os", "path/filepath", "github.com/Liphium/magic/v4/mrunner")
 	if err := runner.RunInstruction(mconfig.InstructionReset); err != nil {
 		return err
 	}
@@ -191,6 +198,7 @@ func Wipe(runner *mrunner.Runner) error {
 }
 
 func resolveAccount(db *gorm.DB, query string) (auth.Account, error) {
+	pgo.AllowLib("uuid", "gorm.io/gorm")
 	q := strings.TrimSpace(query)
 	var account auth.Account
 

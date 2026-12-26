@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/util"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
@@ -13,6 +14,16 @@ import (
 )
 
 func putObject(c echo.Context) error {
+	pgo.Allow(blockbucket.PermStorageWrite, blockbucket.PermStorageDelete, blockbucket.PermVersionsWrite)
+	pgo.AllowLib(
+		"io",
+		"net/http",
+		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
+		"github.com/Unbreathable/serverman-backend/backend/internal/localization",
+		"github.com/Unbreathable/serverman-backend/backend/util",
+		"github.com/Unbreathable/serverman-backend/blockbucket",
+		"github.com/zeebo/xxh3",
+	)
 	objectId := blockbucket.ObjectId(c.Param("*"))
 	hash := c.Request().Header.Get("Object-Hash")
 	if hash == "" {

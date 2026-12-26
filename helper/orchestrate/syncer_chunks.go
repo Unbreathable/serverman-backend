@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/dgraph-io/badger/v4"
 )
@@ -45,6 +46,8 @@ type ChunkSyncer struct {
 
 // Start implements [Syncer].
 func (e *ChunkSyncer) Start(ctx context.Context, onError func(error)) error {
+	pgo.AllowLib("os", "net", "context")
+
 	e.onError = onError
 
 	sockPath := e.sockPath
@@ -84,6 +87,8 @@ func (e *ChunkSyncer) Start(ctx context.Context, onError func(error)) error {
 // chunk uploads dispatch immediately, then waits for all in-flight chunk upload
 // goroutines to finish (or ctx to be canceled).
 func (e *ChunkSyncer) Flush(ctx context.Context) error {
+	pgo.Allow(PermUploadFlush)
+
 	if e.uploader != nil {
 		e.uploader.Flush(ctx)
 	}
@@ -103,6 +108,8 @@ func (e *ChunkSyncer) Flush(ctx context.Context) error {
 }
 
 func (e *ChunkSyncer) handleConnection(ctx context.Context, c net.Conn) {
+	pgo.AllowLib("context", "bufio", "io", "log/slog")
+
 	defer c.Close()
 
 	stopClose := context.AfterFunc(ctx, func() { _ = c.Close() })
@@ -256,6 +263,9 @@ func (e *ChunkSyncer) handleConnection(ctx context.Context, c net.Conn) {
 }
 
 func (e *ChunkSyncer) readLocalChunk(objectId blockbucket.ObjectId) ([]byte, bool, error) {
+	pgo.Allow(blockbucket.PermStorageRead)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "io")
+
 	for _, key := range []blockbucket.BlobKey{objectId.PendingKey(), objectId.CompleteKey()} {
 		r, err := e.storage.Get(key)
 		if err != nil {
@@ -275,6 +285,9 @@ func (e *ChunkSyncer) readLocalChunk(objectId blockbucket.ObjectId) ([]byte, boo
 }
 
 func (e *ChunkSyncer) getChunk(ctx context.Context, objectId blockbucket.ObjectId) ([]byte, bool, error) {
+	pgo.Allow(PermDownload, blockbucket.PermStorageRead, blockbucket.PermVersionsRead)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket")
+
 	if data, ok, err := e.readLocalChunk(objectId); err != nil || ok {
 		return data, ok, err
 	}
@@ -298,7 +311,10 @@ func (e *ChunkSyncer) getChunk(ctx context.Context, objectId blockbucket.ObjectI
 	return e.readLocalChunk(objectId)
 }
 
-func (e *ChunkSyncer) batchGetChunks(ctx context.Context, keys []blockbucket.ObjectId) ([][]byte, error) {
+func (e *ChunkSyncer) batchGetChunks(_ context.Context, keys []blockbucket.ObjectId) ([][]byte, error) {
+	pgo.Allow(PermDownload, blockbucket.PermStorageRead, blockbucket.PermVersionsRead)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket")
+
 	results := make([][]byte, len(keys))
 	var missingIdx []int
 	var reqs []DownloadRequest
@@ -347,6 +363,9 @@ func (e *ChunkSyncer) batchGetChunks(ctx context.Context, keys []blockbucket.Obj
 }
 
 func (e *ChunkSyncer) putChunks(ctx context.Context, keys []blockbucket.ObjectId, datas [][]byte) error {
+	pgo.Allow(blockbucket.PermStorageWrite)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "sync")
+
 	for i, objectId := range keys {
 		if _, err := e.storage.Put(objectId.PendingKey(), bytes.NewReader(datas[i])); err != nil {
 			return fmt.Errorf("stage chunk %s: %w", objectId, err)
@@ -378,13 +397,18 @@ func (e *ChunkSyncer) putChunks(ctx context.Context, keys []blockbucket.ObjectId
 	return nil
 }
 
-func (e *ChunkSyncer) deleteChunk(ctx context.Context, objectId blockbucket.ObjectId) error {
+func (e *ChunkSyncer) deleteChunk(_ context.Context, objectId blockbucket.ObjectId) error {
+	pgo.Allow(blockbucket.PermStorageDelete, PermUploadDelete)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket")
+
 	_ = e.storage.Delete(objectId.PendingKey())
 	_ = e.storage.Delete(objectId.CompleteKey())
 	return e.uploader.Delete(objectId)
 }
 
 func writeBytesFrame(w *bufio.Writer, data []byte) error {
+	pgo.AllowLib("bufio")
+
 	var lenBuf [4]byte
 	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(data)))
 	if _, err := w.Write(lenBuf[:]); err != nil {

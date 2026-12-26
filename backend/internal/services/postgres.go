@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/Liphium/pgo"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -11,6 +12,7 @@ import (
 
 // newPostgresDB opens a GORM PostgreSQL connection and ensures the uuid-ossp extension exists.
 func newPostgresDB() *gorm.DB {
+	pgo.AllowLib("log/slog", "os", "gorm.io/driver/postgres", "gorm.io/gorm")
 	sslmode := os.Getenv("POSTGRES_SSLMODE")
 	if sslmode == "" {
 		sslmode = "disable"

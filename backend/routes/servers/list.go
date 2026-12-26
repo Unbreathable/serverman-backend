@@ -3,6 +3,7 @@ package servers
 import (
 	"net/http"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
 	"github.com/labstack/echo/v4"
@@ -10,6 +11,7 @@ import (
 
 func listServers(mgr *servers.ServerManager) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/auth", "gorm.io/gorm", "net/http")
 		var records []servers.ServerRecord
 		if err := mgr.Services.DB.
 			WithContext(c.Request().Context()).

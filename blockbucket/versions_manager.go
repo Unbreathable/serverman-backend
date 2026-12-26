@@ -8,7 +8,14 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Liphium/pgo"
 	bolt "go.etcd.io/bbolt"
+)
+
+var (
+	PermVersionsRead  = pgo.Perm()
+	PermVersionsWrite = pgo.Perm()
+	PermVersionsClose = pgo.Perm()
 )
 
 type VersionManager struct {
@@ -146,6 +153,8 @@ func applyVersion(tx *bolt.Tx, v Version) error {
 // Create records a create (or overwrite if the object already exists) operation,
 // deletes any previous versions for the object, and upserts the object metadata.
 func (vm *VersionManager) Create(objectId ObjectId, hash string, size int64) (Version, error) {
+	pgo.AllowLib("go.etcd.io/bbolt", "time")
+	pgo.Uses(PermVersionsWrite)
 	version := Version{
 		ObjectId:  objectId,
 		Operation: OperationCreate,
@@ -173,6 +182,8 @@ type CreateBatchItem struct {
 
 // CreateBatch records multiple create operations in a single database transaction.
 func (vm *VersionManager) CreateBatch(items []CreateBatchItem) ([]Version, error) {
+	pgo.AllowLib("go.etcd.io/bbolt", "time")
+	pgo.Uses(PermVersionsWrite)
 	versions := make([]Version, 0, len(items))
 	now := time.Now().UTC()
 
@@ -206,6 +217,8 @@ func (vm *VersionManager) CreateBatch(items []CreateBatchItem) ([]Version, error
 
 // Update records an update operation and updates the object metadata.
 func (vm *VersionManager) Update(objectId ObjectId, patchId string, hash string, size int64) (Version, error) {
+	pgo.AllowLib("go.etcd.io/bbolt", "time")
+	pgo.Uses(PermVersionsWrite)
 	version := Version{
 		ObjectId:  objectId,
 		Operation: OperationUpdate,
@@ -228,6 +241,8 @@ func (vm *VersionManager) Update(objectId ObjectId, patchId string, hash string,
 
 // Delete records a delete operation and removes the object metadata.
 func (vm *VersionManager) Delete(objectId ObjectId) (Version, error) {
+	pgo.AllowLib("go.etcd.io/bbolt", "time")
+	pgo.Uses(PermVersionsWrite)
 	version := Version{
 		ObjectId:  objectId,
 		Operation: OperationDelete,
@@ -252,6 +267,8 @@ func (vm *VersionManager) Delete(objectId ObjectId) (Version, error) {
 // When an object has a Create or Overwrite in the range, any subsequent Updates for that object
 // are collapsed into a single OperationCreate with the latest Seq, Hash, Size, and CreatedAt in O(n).
 func (vm *VersionManager) Since(seq uint64) ([]Version, error) {
+	pgo.AllowLib("go.etcd.io/bbolt")
+	pgo.Uses(PermVersionsRead)
 	var result []Version
 	createIdx := make(map[ObjectId]int)
 
@@ -302,6 +319,8 @@ func (vm *VersionManager) Since(seq uint64) ([]Version, error) {
 
 // GetObject returns the current metadata for a single object, or ErrNotFound if it does not exist.
 func (vm *VersionManager) GetObject(objectId ObjectId) (Object, error) {
+	pgo.AllowLib("go.etcd.io/bbolt")
+	pgo.Uses(PermVersionsRead)
 	var obj Object
 	err := vm.db.View(func(tx *bolt.Tx) error {
 		var err error
@@ -313,6 +332,8 @@ func (vm *VersionManager) GetObject(objectId ObjectId) (Object, error) {
 
 // GetObjects returns all current objects.
 func (vm *VersionManager) GetObjects() ([]Object, error) {
+	pgo.AllowLib("go.etcd.io/bbolt")
+	pgo.Uses(PermVersionsRead)
 	var objects []Object
 	err := vm.db.View(func(tx *bolt.Tx) error {
 		return tx.Bucket(bucketObjects).ForEach(func(_, raw []byte) error {
@@ -332,6 +353,8 @@ func (vm *VersionManager) GetObjects() ([]Object, error) {
 
 // LatestSeq returns the latest sequence number issued by the versions bucket (0 if none).
 func (vm *VersionManager) LatestSeq() (uint64, error) {
+	pgo.AllowLib("go.etcd.io/bbolt")
+	pgo.Uses(PermVersionsRead)
 	var seq uint64
 	err := vm.db.View(func(tx *bolt.Tx) error {
 		seq = tx.Bucket(bucketVersions).Sequence()
@@ -347,6 +370,8 @@ func (vm *VersionManager) LatestSeq() (uint64, error) {
 // as an OperationCreate entry (ordered by sequence number ascending), along with
 // the latest sequence number in the database.
 func (vm *VersionManager) LatestVersions() ([]Version, uint64, error) {
+	pgo.AllowLib("go.etcd.io/bbolt")
+	pgo.Uses(PermVersionsRead)
 	var versions []Version
 	var seq uint64
 
@@ -382,6 +407,8 @@ func (vm *VersionManager) LatestVersions() ([]Version, uint64, error) {
 // history in a single transaction. For any Create or Overwrite, previous local versions for
 // that object are deleted before inserting the new version.
 func (vm *VersionManager) Import(versions ...Version) error {
+	pgo.AllowLib("go.etcd.io/bbolt")
+	pgo.Uses(PermVersionsWrite)
 	if len(versions) == 0 {
 		return nil
 	}
@@ -405,5 +432,7 @@ func (vm *VersionManager) Import(versions ...Version) error {
 
 // Close closes the underlying bbolt database.
 func (vm *VersionManager) Close() error {
+	pgo.AllowLib("go.etcd.io/bbolt")
+	pgo.Uses(PermVersionsClose)
 	return vm.db.Close()
 }

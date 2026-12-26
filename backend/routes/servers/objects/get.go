@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/dgraph-io/badger/v4"
@@ -11,6 +12,11 @@ import (
 )
 
 func getObject(c echo.Context) error {
+	pgo.Allow(blockbucket.PermStorageRead)
+	pgo.AllowLib(
+		"github.com/Unbreathable/serverman-backend/blockbucket",
+		"github.com/Unbreathable/serverman-backend/backend/internal/localization",
+	)
 	key := blockbucket.BlobKey(c.Param("*"))
 	server := getServer(c)
 

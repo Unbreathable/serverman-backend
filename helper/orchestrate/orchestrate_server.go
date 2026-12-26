@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/Liphium/lutil"
+	"github.com/Liphium/pgo"
+	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/util"
 )
 
@@ -24,6 +26,10 @@ const serverStopTimeout = 20 * time.Second
 // (ready for players), exits early with an error, or ctx is canceled.
 // If the server exits after becoming ready, onExit is called (if non-nil).
 func (o *Orchestrate) StartServer(ctx context.Context, onExit func(error)) error {
+	pgo.Allow(PermServerPropertiesWrite, PermServerStop)
+	pgo.AllowLib("sync", "net", "os", "os/exec")
+	pgo.Uses(PermServerStart)
+
 	if o.javaBin == "" || o.serverJar == "" {
 		return errors.New("server not set up: call SetupServer first")
 	}
@@ -140,6 +146,9 @@ func (o *Orchestrate) StartServer(ctx context.Context, onExit func(error)) error
 // StopServer gracefully stops the running Minecraft server by sending "stop\n" to stdin,
 // waiting up to serverStopTimeout before falling back to Kill().
 func (o *Orchestrate) StopServer() error {
+	pgo.AllowLib("sync", "io", "time", "log/slog", "os")
+	pgo.Uses(PermServerStop)
+
 	o.procMu.Lock()
 	cmd := o.proc
 	stdin := o.procStdin
@@ -173,6 +182,8 @@ func (o *Orchestrate) StopServer() error {
 // FlushUploads flushes all syncers (submitting any debounced changes) and then
 // flushes the uploader and waits for all in-flight uploads to finish.
 func (o *Orchestrate) FlushUploads(ctx context.Context) error {
+	pgo.Allow(PermUploadFlush, PermUpload, blockbucket.PermStorageWrite, blockbucket.PermVersionsRead)
+
 	var firstErr error
 	for _, s := range o.syncers {
 		if err := s.Flush(ctx); err != nil && firstErr == nil {

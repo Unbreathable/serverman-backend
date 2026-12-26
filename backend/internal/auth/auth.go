@@ -12,6 +12,7 @@ import (
 	"uuid"
 
 	"github.com/Liphium/lutil"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/services"
 	"github.com/Unbreathable/serverman-backend/backend/util"
@@ -19,6 +20,11 @@ import (
 	"github.com/labstack/echo/v4"
 	"gorm.io/gorm"
 	"resty.dev/v3"
+)
+
+var (
+	PermAuthChallenge = pgo.Perm()
+	PermAuthRead      = pgo.Perm()
 )
 
 var log = lutil.NewLogger("auth")
@@ -47,6 +53,7 @@ type Auth struct {
 }
 
 func NewAuth(s *services.Services) *Auth {
+	pgo.AllowLib("time", "github.com/Liphium/lutil", "github.com/dgraph-io/ristretto/v2", "gorm.io/gorm", "resty.dev/v3")
 	a := &Auth{
 		srv:    s,
 		client: resty.New(),
@@ -80,6 +87,8 @@ func NewAuth(s *services.Services) *Auth {
 }
 
 func IsUUIDAllowed(uuid string) bool {
+	pgo.AllowLib("os", "github.com/Unbreathable/serverman-backend/backend/util")
+	pgo.Uses(PermAuthRead)
 	if util.IsDev() {
 		return true
 	}
@@ -92,6 +101,9 @@ func IsUUIDAllowed(uuid string) bool {
 
 // NewChallenge creates a new challenge for logging in with a Minecraft account
 func (a *Auth) NewChallenge(mcUuid string) (*Challenge, error) {
+	pgo.Allow(PermAuthRead)
+	pgo.AllowLib("crypto/rand", "sync/atomic", "time", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/localization", "github.com/Unbreathable/serverman-backend/backend/util", "github.com/dgraph-io/ristretto/v2")
+	pgo.Uses(PermAuthChallenge)
 	if !IsUUIDAllowed(mcUuid) {
 		return nil, localization.ErrAuthForbidden
 	}
@@ -117,6 +129,8 @@ func (a *Auth) NewChallenge(mcUuid string) (*Challenge, error) {
 
 // RedeemChallenge redeems an open challenge for the auth.
 func (a *Auth) RedeemChallenge(mcUuid, mcUsername, challengeToken string) (string, error) {
+	pgo.AllowLib("sync/atomic", "time", "github.com/Unbreathable/serverman-backend/backend/util", "github.com/dgraph-io/ristretto/v2", "gorm.io/gorm")
+	pgo.Uses(PermAuthChallenge)
 	ch, ok := a.challenges.Get(mcUuid)
 	if !ok || ch.attempts.Add(1) >= 5 {
 		return "", localization.ErrAuthForbidden
@@ -163,6 +177,8 @@ func (a *Auth) RedeemChallenge(mcUuid, mcUsername, challengeToken string) (strin
 }
 
 func (a *Auth) IsValidAccount(token string) (uuid.UUID, error) {
+	pgo.AllowLib("sync/atomic", "time", "uuid", "github.com/dgraph-io/ristretto/v2")
+	pgo.Uses(PermAuthRead)
 	id, ok := a.sessions.Get(token)
 	if !ok {
 		return uuid.Nil(), localization.ErrAuthForbidden
@@ -175,6 +191,7 @@ func (a *Auth) IsValidAccount(token string) (uuid.UUID, error) {
 func (a *Auth) Middleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
+			pgo.AllowLib("net/http", "sync/atomic", "time", "github.com/dgraph-io/ristretto/v2")
 			auth := c.Request().Header.Get("Authorization")
 			if auth == "" {
 				return localization.ErrAuthForbidden

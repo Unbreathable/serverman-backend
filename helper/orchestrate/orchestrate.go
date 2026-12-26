@@ -2,7 +2,6 @@ package orchestrate
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -13,13 +12,18 @@ import (
 	"time"
 
 	"github.com/Liphium/lutil"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/connector"
-	"github.com/gofrs/flock"
 )
 
 var (
-	ErrSyncLocked = errors.New("server directory is already locked by another instance")
+	PermServerSetup           = pgo.Perm()
+	PermEULAAccept            = pgo.Perm()
+	PermServerStart           = pgo.Perm()
+	PermServerStop            = pgo.Perm()
+	PermServerSync            = pgo.Perm()
+	PermServerPropertiesWrite = pgo.Perm()
 )
 
 var log = lutil.NewLogger("orchestrate")
@@ -37,7 +41,6 @@ type Orchestrate struct {
 	storage    blockbucket.Storage
 	downloader *Downloader
 	uploader   *Uploader
-	lock       *flock.Flock
 
 	javaBin   string
 	serverJar string
@@ -62,28 +65,20 @@ type Orchestrate struct {
 }
 
 func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, token string, conn *connector.FileStreamConnector, onError func(error)) (*Orchestrate, error) {
+	pgo.Allow(blockbucket.PermStorageClose, blockbucket.PermVersionsClose)
+	pgo.AllowLib("os", "path/filepath", "github.com/Unbreathable/serverman-backend/blockbucket")
+
 	if err := os.MkdirAll(serverDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create server dir: %w", err)
 	}
 
-	fileLock := flock.New(filepath.Join(serverDir, "sync.lock"))
-	locked, err := fileLock.TryLock()
-	if err != nil {
-		return nil, fmt.Errorf("acquire sync.lock: %w", err)
-	}
-	if !locked {
-		return nil, ErrSyncLocked
-	}
-
 	vm, err := blockbucket.NewVersionManager(filepath.Join(serverDir, "versions.db"))
 	if err != nil {
-		_ = fileLock.Unlock()
 		return nil, fmt.Errorf("version manager: %w", err)
 	}
 	storage, err := blockbucket.NewBadgerStorage(filepath.Join(serverDir, "storage"))
 	if err != nil {
 		_ = vm.Close()
-		_ = fileLock.Unlock()
 		return nil, fmt.Errorf("badger storage: %w", err)
 	}
 
@@ -91,7 +86,6 @@ func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, 
 	if err != nil {
 		_ = storage.Close()
 		_ = vm.Close()
-		_ = fileLock.Unlock()
 		return nil, fmt.Errorf("create temp chunks socket path: %w", err)
 	}
 	chunkSock := tmpSock.Name()
@@ -111,12 +105,13 @@ func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, 
 		storage:    storage,
 		downloader: NewDownloader(objURL, token, storage),
 		uploader:   NewUploader(objURL, token, storage, vm, time.Minute),
-		lock:       fileLock,
 		onError:    onError,
 	}, nil
 }
 
 func (o *Orchestrate) Port() uint {
+	pgo.AllowLib("sync")
+
 	o.procMu.Lock()
 	defer o.procMu.Unlock()
 	return o.port
@@ -124,6 +119,8 @@ func (o *Orchestrate) Port() uint {
 
 // objectsBaseUrl converts the server WS/HTTP URL into http(s)://host/servers/<id>/objects.
 func objectsBaseUrl(u *url.URL, serverId string) *url.URL {
+	pgo.AllowLib("net/url")
+
 	base := *u
 	switch base.Scheme {
 	case "ws":
@@ -138,6 +135,8 @@ func objectsBaseUrl(u *url.URL, serverId string) *url.URL {
 }
 
 func (o *Orchestrate) filesDir() string {
+	pgo.AllowLib("path/filepath")
+
 	return filepath.Join(o.serverDir, "files")
 }
 
@@ -146,6 +145,8 @@ func (o *Orchestrate) chunkSockPath() string {
 }
 
 func (o *Orchestrate) Close() {
+	pgo.AllowLib("sync")
+
 	o.closeOnce.Do(func() {
 		_ = o.StopServer()
 		o.closeBridge()
@@ -168,10 +169,6 @@ func (o *Orchestrate) Close() {
 		if o.storage != nil {
 			_ = o.storage.Close()
 			o.storage = nil
-		}
-		if o.lock != nil {
-			_ = o.lock.Unlock()
-			o.lock = nil
 		}
 	})
 }

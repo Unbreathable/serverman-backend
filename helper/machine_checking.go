@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	client "github.com/Liphium/neoroute/client/sdk/v2"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/connector"
 )
@@ -13,6 +14,8 @@ import (
 // connectFilestream connects to the filestream WebSocket, wires all server event handlers,
 // waits for the initial WelcomeEvent, and starts a disconnect watcher.
 func connectFilestream(ctx context.Context, d *data, token, authToken string, emit func(input)) (*connector.FileStreamConnector, chan struct{}, blockbucket.WelcomeEvent, error) {
+	pgo.Allow(connector.PermOnExpired, connector.PermOnDisconnected, connector.PermOnReconnected, connector.PermOnServerReady, connector.PermOnHostingStarted, connector.PermOnWelcome)
+	pgo.AllowLib("net/url", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Liphium/neoroute/client/sdk/v2", "github.com/Liphium/neoroute/client/transporter/websocket/v2")
 	srv := connector.NewFileStreamConnector(client.Config{
 		ErrorHandler: func(err error) {
 			log.Error("sending went wrong", "err", err)
@@ -85,6 +88,7 @@ func watchFilestreamDisconnect(d *data, srv *connector.FileStreamConnector, done
 
 // stateChecking connects to the filestream WebSocket server.
 func stateChecking(ctx context.Context, d *data, emit func(input)) (ServerState, error) {
+	pgo.Allow(connector.PermOnExpired, connector.PermOnDisconnected, connector.PermOnReconnected, connector.PermOnServerReady, connector.PermOnHostingStarted, connector.PermOnWelcome)
 	srv, done, ev, err := connectFilestream(ctx, d, "", d.authToken, emit)
 	if err != nil {
 		return StateError, err

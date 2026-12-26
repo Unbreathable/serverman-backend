@@ -3,17 +3,22 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
+	"path/filepath"
 	"sync"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/helper/bridge"
 	"github.com/Unbreathable/serverman-backend/helper/connector"
 	"github.com/Unbreathable/serverman-backend/helper/orchestrate"
 	"github.com/Unbreathable/serverman-backend/helper/state"
+	"github.com/gofrs/flock"
 )
 
 var (
 	ErrUserInterrupt = errors.New("user interrupt")
+	ErrLocked        = errors.New("another server is already running")
 )
 
 // States the state machine can have
@@ -156,6 +161,7 @@ type data struct {
 	url       *url.URL
 	cancel    context.CancelFunc
 
+	generalLock *flock.Flock
 	cleanupOnce sync.Once
 
 	token       string
@@ -170,6 +176,8 @@ type data struct {
 
 // cleanupSession tears down any active hosting/bridging session while keeping the server WS open.
 func (d *data) cleanupSession() {
+	pgo.Allow(connector.PermSendBridgeAbort)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Unbreathable/serverman-backend/helper/bridge")
 	if d.orchestrate != nil {
 		d.orchestrate.Close()
 		d.orchestrate = nil
@@ -181,25 +189,40 @@ func (d *data) cleanupSession() {
 }
 
 func (d *data) cleanup() {
+	pgo.AllowLib("sync")
 	d.cleanupOnce.Do(func() {
 		d.cleanupSession()
 		if d.server != nil {
 			_ = d.server.Close()
 			d.server = nil
 		}
+
+		_ = d.generalLock.Unlock()
 	})
 }
 
 func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverDir, authToken string, onChange func(StateEvent)) (*state.Machine[ServerState, input, *data], error) {
+	pgo.AllowLib("context", "sync", "path/filepath", "github.com/gofrs/flock")
+
+	lock := flock.New(filepath.Join(rootDir, "start.lock"))
+	locked, err := lock.TryLock()
+	if err != nil {
+		return nil, fmt.Errorf("acquire start.lock: %w", err)
+	}
+	if !locked {
+		return nil, ErrLocked
+	}
+
 	machineCtx, cancel := context.WithCancel(ctx)
 	d := &data{
-		ctx:       machineCtx,
-		serverId:  serverId,
-		rootDir:   rootDir,
-		serverDir: serverDir,
-		authToken: authToken,
-		url:       url,
-		cancel:    cancel,
+		ctx:         machineCtx,
+		serverId:    serverId,
+		rootDir:     rootDir,
+		serverDir:   serverDir,
+		authToken:   authToken,
+		url:         url,
+		cancel:      cancel,
+		generalLock: lock,
 	}
 	context.AfterFunc(machineCtx, d.cleanup)
 

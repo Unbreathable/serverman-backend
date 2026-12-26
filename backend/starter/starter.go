@@ -8,6 +8,7 @@ import (
 	"github.com/Liphium/lutil"
 	"github.com/Liphium/magic/v4"
 	"github.com/Liphium/neoroute/v2/neoschema"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/services"
@@ -21,6 +22,17 @@ var log = lutil.NewLogger("starter")
 
 // Start connects application services and serves the Echo HTTP app.
 func Start() {
+	pgo.AllowLib(
+		"log/slog",
+		"net",
+		"os",
+		"github.com/Liphium/lutil",
+		"github.com/Liphium/magic/v4",
+		"github.com/Unbreathable/serverman-backend/backend/internal/services",
+		"github.com/Unbreathable/serverman-backend/backend/routes",
+		"github.com/labstack/echo/v4",
+		"github.com/labstack/echo/v4/middleware",
+	)
 	doSchemaGeneration()
 	svcs := services.Connect()
 
@@ -32,6 +44,7 @@ func Start() {
 	e.Use(middleware.CORS())
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
+			pgo.AllowLib("log/slog", "time")
 			start := time.Now()
 			err := next(c)
 			log.Info("http", "method", c.Request().Method, "path", c.Request().URL.Path, "status", c.Response().Status, "bytes", c.Response().Size, "dur", time.Since(start))
@@ -55,6 +68,7 @@ func Start() {
 	addr := net.JoinHostPort(os.Getenv("LISTEN"), port)
 	served := make(chan error, 1)
 	go func() {
+		pgo.AllowLib("github.com/labstack/echo/v4")
 		served <- e.Start(addr)
 	}()
 
@@ -68,6 +82,10 @@ func Start() {
 
 // doSchemaGeneration generates the schema for Neoroute and exits or just does nothing basically.
 func doSchemaGeneration() {
+	pgo.AllowLib(
+		"github.com/Liphium/neoroute/v2/neoschema",
+		"github.com/Unbreathable/serverman-backend/backend/routes/servers/filestream",
+	)
 	_, transporter := filestream.CreateTransporter(nil, nil)
 
 	g := neoschema.NewGenerator()

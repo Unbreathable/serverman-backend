@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	client "github.com/Liphium/neoroute/client/sdk/v2"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/connector"
 )
@@ -25,6 +26,8 @@ type Bridge struct {
 }
 
 func StartBridge(conn *connector.FileStreamConnector, onClose func(error)) (*Bridge, error) {
+	pgo.AllowLib("net")
+
 	// Listen on a random port until it works
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -66,6 +69,9 @@ func (b *Bridge) Port() uint {
 }
 
 func (b *Bridge) handleConnection(tcpConn net.Conn) {
+	pgo.Allow(connector.PermOnBridgePacket, connector.PermOnBridgeTerminated, connector.PermSendBridgeSend, connector.PermSendBridgeAbort)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Liphium/neoroute/client/sdk/v2")
+
 	// Write anything from the server straight into the connection
 	b.connector.OnBridgePacket(func(c *client.Ctx, data blockbucket.BridgePacketEvent) {
 		if err := b.receiveBuffer.Push(data.Seq, data.Packet); err != nil {
@@ -101,10 +107,14 @@ func (b *Bridge) handleConnection(tcpConn net.Conn) {
 }
 
 func (b *Bridge) Close() {
+	pgo.Allow(connector.PermSendBridgeAbort)
 	b.closeWithErr(nil, true)
 }
 
 func (b *Bridge) closeWithErr(err error, sendAbort bool) {
+	pgo.Allow(connector.PermSendBridgeAbort)
+	pgo.AllowLib("sync", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Liphium/neoroute/client/sdk/v2")
+
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()

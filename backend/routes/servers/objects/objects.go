@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/Liphium/lutil"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
@@ -14,6 +15,7 @@ import (
 var log = lutil.NewLogger("objects")
 
 func SetupRoutes(ctx internal.RouteContext, serverMan *servers.ServerManager, g *echo.Group) {
+	pgo.AllowLib("github.com/labstack/echo/v4")
 
 	// Middleware for only letting the user currently owning the server synchronize
 	g.Use(func(next echo.HandlerFunc) echo.HandlerFunc {

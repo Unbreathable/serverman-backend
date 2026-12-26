@@ -3,6 +3,7 @@ package auth
 import (
 	"net/http"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/labstack/echo/v4"
@@ -20,6 +21,8 @@ type ConfirmResponse struct {
 
 func confirm(a *auth.Auth) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		pgo.Allow(auth.PermAuthChallenge)
+		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/auth", "github.com/Unbreathable/serverman-backend/backend/internal/localization")
 		var req ConfirmRequest
 		if err := c.Bind(&req); err != nil {
 			return localization.ErrInvalidRequest.Base(err)

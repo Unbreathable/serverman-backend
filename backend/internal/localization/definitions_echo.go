@@ -4,11 +4,13 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Liphium/pgo"
 	"github.com/labstack/echo/v4"
 )
 
 // EchoErrorHandler is an Echo HTTPErrorHandler that serializes TranslateErrors and hides unexpected internal errors.
 func EchoErrorHandler(err error, c echo.Context) {
+	pgo.AllowLib("log/slog")
 	if c.Response().Committed {
 		return
 	}
@@ -44,6 +46,7 @@ func EchoErrorHandler(err error, c echo.Context) {
 }
 
 func sendError(c echo.Context, status int, resp errorResponse) {
+	pgo.AllowLib("log/slog")
 	if err := c.JSON(status, resp); err != nil {
 		log.Error("Failed to write error response", "path", c.Path(), "err", err)
 	}

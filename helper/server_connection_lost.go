@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/Liphium/pgo"
+	"github.com/Unbreathable/serverman-backend/helper/connector"
 )
 
 const (
@@ -14,6 +17,17 @@ const (
 // stateConnectionLost keeps the Minecraft server running while attempting to reconnect
 // within the backend's 30-second grace window using the existing lock token.
 func stateConnectionLost(ctx context.Context, d *data, emit func(input)) (ServerState, error) {
+	pgo.Allow(
+		connector.PermSendStartHosting,
+		connector.PermSendBridgeAbort,
+		connector.PermOnExpired,
+		connector.PermOnDisconnected,
+		connector.PermOnReconnected,
+		connector.PermOnServerReady,
+		connector.PermOnHostingStarted,
+		connector.PermOnWelcome,
+	)
+	pgo.AllowLib("context", "log/slog", "time", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Liphium/neoroute/client/sdk/v2")
 	deadline := time.NewTimer(reconnectWindow)
 	defer deadline.Stop()
 

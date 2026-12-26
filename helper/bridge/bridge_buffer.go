@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"sync"
+
+	"github.com/Liphium/pgo"
 )
 
 const (
@@ -50,6 +52,7 @@ func NewBridgeBuffer(dst io.WriteCloser) *BridgeBuffer {
 }
 
 func (b *BridgeBuffer) closeDst() error {
+	pgo.AllowLib("sync")
 	b.closeDstOnce.Do(func() {
 		if b.dst != nil {
 			b.closeDstErr = b.dst.Close()
@@ -59,6 +62,7 @@ func (b *BridgeBuffer) closeDst() error {
 }
 
 func (b *BridgeBuffer) writeLoop() {
+	pgo.AllowLib("sync")
 	defer func() {
 		_ = b.closeDst()
 		close(b.done)
@@ -85,6 +89,7 @@ func (b *BridgeBuffer) writeLoop() {
 // buffered packets are enqueued for writing in order. Exceeding maxPending or
 // the write queue immediately closes dst and returns ErrBufferFull.
 func (b *BridgeBuffer) Push(seq uint8, packet []byte) error {
+	pgo.AllowLib("sync")
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -147,6 +152,7 @@ func (b *BridgeBuffer) enqueueLocked(packet []byte) error {
 // Close gracefully closes the buffer: stops accepting new packets, drains any
 // already-queued packets to dst, closes dst, and waits for the writer goroutine.
 func (b *BridgeBuffer) Close() error {
+	pgo.AllowLib("sync")
 	b.mu.Lock()
 	if !b.closed {
 		b.closed = true
@@ -171,18 +177,21 @@ func (b *BridgeBuffer) abortLocked() {
 }
 
 func (b *BridgeBuffer) NextSeq() uint8 {
+	pgo.AllowLib("sync")
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.nextSeq
 }
 
 func (b *BridgeBuffer) Pending() int {
+	pgo.AllowLib("sync")
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return len(b.pending)
 }
 
 func (b *BridgeBuffer) Err() error {
+	pgo.AllowLib("sync")
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.writeErr

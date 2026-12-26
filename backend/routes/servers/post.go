@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
@@ -18,6 +19,7 @@ type CreateServerRequest struct {
 
 func createServer(mgr *servers.ServerManager) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/auth", "github.com/Unbreathable/serverman-backend/backend/internal/localization", "gorm.io/gorm", "net/http")
 		var req CreateServerRequest
 		if err := c.Bind(&req); err != nil {
 			return localization.ErrInvalidRequest.Base(err)
@@ -31,6 +33,7 @@ func createServer(mgr *servers.ServerManager) echo.HandlerFunc {
 
 		var server servers.ServerRecord
 		if err := mgr.Services.DB.WithContext(c.Request().Context()).Transaction(func(tx *gorm.DB) error {
+			pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/localization", "gorm.io/gorm", "time")
 			var count int64
 			if err := tx.Model(&servers.ServerMember{}).
 				Where("account_id = ?", accountID).

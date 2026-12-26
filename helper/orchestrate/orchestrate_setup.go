@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/Liphium/pgo"
 	"resty.dev/v3"
 )
 
@@ -30,6 +31,9 @@ var embeddedChunkModJar []byte
 
 // SetupServer ensures Java, Fabric Server JAR, Fabric API mod, and the chunk mod are ready.
 func (o *Orchestrate) SetupServer(ctx context.Context, runtimesDir string) error {
+	pgo.AllowLib("resty.dev/v3", "path/filepath")
+	pgo.Uses(PermServerSetup)
+
 	client := resty.New()
 	defer client.Close()
 
@@ -59,6 +63,8 @@ func (o *Orchestrate) SetupServer(ctx context.Context, runtimesDir string) error
 
 // IsEULAAccepted reports whether eula.txt in the server's files directory contains "eula=true".
 func (o *Orchestrate) IsEULAAccepted() bool {
+	pgo.AllowLib("os", "path/filepath")
+
 	raw, err := os.ReadFile(filepath.Join(o.filesDir(), "eula.txt"))
 	if err != nil {
 		return false
@@ -73,6 +79,9 @@ func (o *Orchestrate) IsEULAAccepted() bool {
 
 // AcceptEULA writes "eula=true" to eula.txt in the server's files directory.
 func (o *Orchestrate) AcceptEULA() error {
+	pgo.AllowLib("os", "path/filepath")
+	pgo.Uses(PermEULAAccept)
+
 	filesDir := o.filesDir()
 	if err := os.MkdirAll(filesDir, 0o755); err != nil {
 		return err
@@ -96,6 +105,8 @@ func adoptiumPlatform() (string, string, error) {
 }
 
 func ensureJava(ctx context.Context, client *resty.Client, runtimesDir string, javaMajor int) (string, error) {
+	pgo.AllowLib("path/filepath", "os", "log/slog")
+
 	jreDir := filepath.Join(runtimesDir, fmt.Sprintf("jre-%d", javaMajor))
 	if bin, ok := findJavaBinary(jreDir); ok {
 		return bin, nil
@@ -149,6 +160,8 @@ func ensureJava(ctx context.Context, client *resty.Client, runtimesDir string, j
 }
 
 func findJavaBinary(jreDir string) (string, bool) {
+	pgo.AllowLib("os", "path/filepath")
+
 	binName := "java"
 	if runtime.GOOS == "windows" {
 		binName = "java.exe"
@@ -172,6 +185,8 @@ func findJavaBinary(jreDir string) (string, bool) {
 }
 
 func ensureFabricServer(ctx context.Context, client *resty.Client, destPath, mcVersion string) error {
+	pgo.AllowLib("os", "net/url", "log/slog")
+
 	if _, err := os.Stat(destPath); err == nil {
 		return nil
 	}
@@ -203,6 +218,8 @@ func ensureFabricServer(ctx context.Context, client *resty.Client, destPath, mcV
 }
 
 func ensureFabricAPI(ctx context.Context, client *resty.Client, modsDir, mcVersion string) error {
+	pgo.AllowLib("net/url", "path/filepath", "os", "log/slog")
+
 	var versions []struct {
 		Files []struct {
 			URL      string `json:"url"`
@@ -241,11 +258,15 @@ func ensureFabricAPI(ctx context.Context, client *resty.Client, modsDir, mcVersi
 }
 
 func ensureChunkMod(modsDir string) error {
+	pgo.AllowLib("path/filepath", "os")
+
 	destPath := filepath.Join(modsDir, chunkModJarName)
 	return os.WriteFile(destPath, embeddedChunkModJar, 0o644)
 }
 
 func fetchJSON(ctx context.Context, client *resty.Client, targetURL string, out any) error {
+	pgo.AllowLib("resty.dev/v3")
+
 	resp, err := client.R().SetContext(ctx).SetHeader("User-Agent", "serverman-helper/1.0").Get(targetURL)
 	if err != nil {
 		return err
@@ -257,6 +278,8 @@ func fetchJSON(ctx context.Context, client *resty.Client, targetURL string, out 
 }
 
 func downloadFile(ctx context.Context, client *resty.Client, targetURL, destPath string) error {
+	pgo.AllowLib("os", "path/filepath", "resty.dev/v3")
+
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 		return err
 	}
@@ -279,6 +302,8 @@ func downloadFile(ctx context.Context, client *resty.Client, targetURL, destPath
 }
 
 func extractTarGz(archivePath, destDir string) error {
+	pgo.AllowLib("os", "compress/gzip", "archive/tar", "path/filepath")
+
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return err
@@ -326,6 +351,8 @@ func extractTarGz(archivePath, destDir string) error {
 }
 
 func extractZip(archivePath, destDir string) error {
+	pgo.AllowLib("archive/zip", "os", "github.com/Unbreathable/serverman-backend/blockbucket")
+
 	zr, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return err
@@ -357,6 +384,8 @@ func extractZip(archivePath, destDir string) error {
 }
 
 func safeExtractPath(destDir, name string) (string, error) {
+	pgo.AllowLib("path/filepath")
+
 	cleanDest := filepath.Clean(destDir)
 	target := filepath.Clean(filepath.Join(cleanDest, name))
 	if target != cleanDest && !strings.HasPrefix(target, cleanDest+string(filepath.Separator)) {
@@ -366,6 +395,8 @@ func safeExtractPath(destDir, name string) (string, error) {
 }
 
 func writeStream(destPath string, mode os.FileMode, r io.Reader) error {
+	pgo.AllowLib("os", "path/filepath", "io")
+
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/util"
 )
@@ -13,6 +14,7 @@ const defaultMojangServerURL = "https://sessionserver.mojang.com/session/minecra
 var MojangServerURL = defaultMojangServerURL
 
 func (a *Auth) callHasJoined(uuid, username, challenge string) error {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/util", "resty.dev/v3")
 	if util.IsDev() && MojangServerURL == defaultMojangServerURL {
 		return nil
 	}

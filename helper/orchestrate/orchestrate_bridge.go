@@ -59,6 +59,8 @@ func (o *Orchestrate) StartBridge() {
 }
 
 func (o *Orchestrate) getOrDialBridgeConn(id string) (*hostBridgeConn, error) {
+	pgo.AllowLib("sync", "net", "github.com/Unbreathable/serverman-backend/helper/bridge")
+
 	o.bridgeMu.Lock()
 	defer o.bridgeMu.Unlock()
 
@@ -90,6 +92,9 @@ func (o *Orchestrate) getOrDialBridgeConn(id string) (*hostBridgeConn, error) {
 }
 
 func (o *Orchestrate) readBridgeConn(bc *hostBridgeConn) {
+	pgo.Allow(connector.PermSendBridgeSend, connector.PermSendBridgeTerminate)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Liphium/neoroute/client/sdk/v2")
+
 	buf := make([]byte, 64*1024)
 	for {
 		n, err := bc.tcpConn.Read(buf)
@@ -111,6 +116,9 @@ func (o *Orchestrate) readBridgeConn(bc *hostBridgeConn) {
 }
 
 func (o *Orchestrate) removeBridgeConn(id string, sendTerminate bool) {
+	pgo.Allow(connector.PermSendBridgeTerminate)
+	pgo.AllowLib("sync", "github.com/Unbreathable/serverman-backend/helper/bridge", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Liphium/neoroute/client/sdk/v2")
+
 	o.bridgeMu.Lock()
 	bc, ok := o.bridgeConns[id]
 	if ok {
@@ -128,6 +136,8 @@ func (o *Orchestrate) removeBridgeConn(id string, sendTerminate bool) {
 }
 
 func (o *Orchestrate) closeBridge() {
+	pgo.AllowLib("sync", "github.com/Unbreathable/serverman-backend/helper/bridge")
+
 	o.bridgeMu.Lock()
 	o.bridgeClosed = true
 	conns := o.bridgeConns

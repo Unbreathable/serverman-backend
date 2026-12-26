@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/util"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
@@ -11,6 +12,12 @@ import (
 )
 
 func deleteObject(c echo.Context) error {
+	pgo.Allow(blockbucket.PermStorageDelete, blockbucket.PermVersionsWrite)
+	pgo.AllowLib(
+		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
+		"github.com/Unbreathable/serverman-backend/blockbucket",
+		"github.com/Unbreathable/serverman-backend/backend/util",
+	)
 	objectId := blockbucket.ObjectId(c.Param("*"))
 	server := getServer(c)
 

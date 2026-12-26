@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"uuid"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/auth"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
@@ -19,6 +20,7 @@ type GetServerResponse struct {
 
 func getServer(mgr *servers.ServerManager) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/auth", "github.com/Unbreathable/serverman-backend/backend/internal/localization", "gorm.io/gorm", "net/http", "uuid")
 		id, err := uuid.Parse(c.Param("id"))
 		if err != nil {
 			return localization.ErrInvalidRequest.Base(err)

@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/labstack/echo/v4"
@@ -12,6 +13,14 @@ import (
 const maxBatchGetRequestBody = 1 << 20 // 1 MiB for key list
 
 func batchGet(c echo.Context) error {
+	pgo.Allow(blockbucket.PermStorageRead)
+	pgo.AllowLib(
+		"io",
+		"net/http",
+		"log/slog",
+		"github.com/labstack/echo/v4",
+		"github.com/Unbreathable/serverman-backend/blockbucket",
+	)
 	server := getServer(c)
 
 	body := http.MaxBytesReader(c.Response(), c.Request().Body, maxBatchGetRequestBody)

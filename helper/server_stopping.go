@@ -3,9 +3,24 @@ package main
 import (
 	"context"
 	"time"
+
+	"github.com/Liphium/pgo"
+	"github.com/Unbreathable/serverman-backend/blockbucket"
+	"github.com/Unbreathable/serverman-backend/helper/connector"
+	"github.com/Unbreathable/serverman-backend/helper/orchestrate"
 )
 
 func stateStopping(ctx context.Context, d *data, _ func(input)) (ServerState, error) {
+	pgo.Allow(
+		connector.PermSendStopHosting,
+		connector.PermSendBridgeAbort,
+		orchestrate.PermServerStop,
+		orchestrate.PermUploadFlush,
+		orchestrate.PermUpload,
+		blockbucket.PermStorageWrite,
+		blockbucket.PermVersionsRead,
+	)
+	pgo.AllowLib("log/slog", "time", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Liphium/neoroute/client/sdk/v2")
 	if err := d.orchestrate.StopServer(); err != nil {
 		return StateError, err
 	}

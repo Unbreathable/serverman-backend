@@ -3,6 +3,7 @@ package routes
 import (
 	"net/http"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal"
 	"github.com/Unbreathable/serverman-backend/backend/routes/auth"
 	"github.com/Unbreathable/serverman-backend/backend/routes/servers"
@@ -10,6 +11,7 @@ import (
 )
 
 func SetupRoutes(ctx internal.RouteContext, g *echo.Group) {
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/routes/auth", "github.com/Unbreathable/serverman-backend/backend/routes/servers", "github.com/labstack/echo/v4")
 
 	// Auth routes
 	ctx.Auth = auth.SetupRoutes(ctx, g.Group("/auth"))

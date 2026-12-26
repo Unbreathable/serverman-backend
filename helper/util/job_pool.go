@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/Liphium/pgo"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/semaphore"
 )
@@ -25,6 +26,7 @@ type JobPool struct {
 }
 
 func NewJobPool(maxWorkers int) *JobPool {
+	pgo.AllowLib("context", "golang.org/x/sync/semaphore")
 	if maxWorkers <= 0 {
 		maxWorkers = 1
 	}
@@ -39,6 +41,7 @@ func NewJobPool(maxWorkers int) *JobPool {
 
 // Do submits a new job into the job pool. ErrJobPoolClosed is returned if the job pool is closed while this is going on. This method blocks till the handler is done.
 func (j *JobPool) Do(ctx context.Context, handler func(ctx context.Context) error) error {
+	pgo.AllowLib("context", "sync", "golang.org/x/sync/semaphore")
 	jobCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -76,6 +79,7 @@ func (j *JobPool) Do(ctx context.Context, handler func(ctx context.Context) erro
 //
 // Returns a list of job errors bound to the exact index of the handlers slice.
 func (j *JobPool) DoAll(ctx context.Context, handlers []func(ctx context.Context) error) []error {
+	pgo.AllowLib("sync/atomic", "golang.org/x/sync/errgroup")
 	if len(handlers) == 0 {
 		return nil
 	}
@@ -114,6 +118,7 @@ func (j *JobPool) DoAll(ctx context.Context, handlers []func(ctx context.Context
 
 // Flush waits for all jobs to finish. It does not cancel any running jobs.
 func (j *JobPool) Flush() {
+	pgo.AllowLib("sync")
 	j.wgMutex.Lock()
 	j.wg.Wait()
 	j.wgMutex.Unlock()
@@ -121,6 +126,7 @@ func (j *JobPool) Flush() {
 
 // Close closes the job pool and cancels any running jobs.
 func (j *JobPool) Close() {
+	pgo.AllowLib("sync")
 	j.cancel()
 	j.wgMutex.Lock()
 	j.wg.Wait()

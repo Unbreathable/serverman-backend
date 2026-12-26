@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"maps"
 	"sync"
+
+	"github.com/Liphium/pgo"
 )
 
 // ExecuteFunc runs a state's work. Returning a different registered state
@@ -50,6 +52,7 @@ func NewBuilder[S comparable, E any, D any](initial S, data D) *Builder[S, E, D]
 // State registers a state with optional execute and transition functions.
 // It panics on duplicate states.
 func (b *Builder[S, E, D]) State(value S, execute ExecuteFunc[S, E, D], transition TransitionFunc[S, E]) *Builder[S, E, D] {
+	pgo.Allow()
 	if _, exists := b.states[value]; exists {
 		panic(fmt.Sprintf("duplicate state %v", value))
 	}
@@ -63,12 +66,14 @@ func (b *Builder[S, E, D]) State(value S, execute ExecuteFunc[S, E, D], transiti
 // OnChange registers a callback invoked whenever the state changes or an
 // execute function returns an error.
 func (b *Builder[S, E, D]) OnChange(fn func(next S, err error)) *Builder[S, E, D] {
+	pgo.Allow()
 	b.onChange = fn
 	return b
 }
 
 // OnExit registers a cleanup callback invoked once after the executor stops.
 func (b *Builder[S, E, D]) OnExit(fn func(data D)) *Builder[S, E, D] {
+	pgo.Allow()
 	b.onExit = fn
 	return b
 }
@@ -76,6 +81,7 @@ func (b *Builder[S, E, D]) OnExit(fn func(data D)) *Builder[S, E, D] {
 // Build starts the executor tied to ctx. It panics if the initial state is
 // unregistered or ctx is already done.
 func (b *Builder[S, E, D]) Build(ctx context.Context) *Machine[S, E, D] {
+	pgo.AllowLib("context", "sync")
 	if _, exists := b.states[b.initial]; !exists {
 		panic(fmt.Sprintf("initial state %v is not registered", b.initial))
 	}
@@ -126,11 +132,13 @@ type Machine[S comparable, E any, D any] struct {
 
 // Data returns the shared data configured on the machine.
 func (m *Machine[S, E, D]) Data() D {
+	pgo.Allow()
 	return m.data
 }
 
 // Current returns the current state.
 func (m *Machine[S, E, D]) Current() S {
+	pgo.AllowLib("sync")
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.current
@@ -140,10 +148,12 @@ func (m *Machine[S, E, D]) Current() S {
 // If it transitions to a new registered state, the active ExecuteFunc is
 // canceled and the executor advances to the new state.
 func (m *Machine[S, E, D]) Emit(event E) (S, bool) {
+	pgo.Allow()
 	return m.applyTransition(event)
 }
 
 func (m *Machine[S, E, D]) applyTransition(event E) (S, bool) {
+	pgo.AllowLib("sync", "context")
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -175,6 +185,7 @@ func (m *Machine[S, E, D]) applyTransition(event E) (S, bool) {
 }
 
 func (m *Machine[S, E, D]) enqueueChange(next S, err error) {
+	pgo.AllowLib("sync")
 	if m.onChange == nil {
 		return
 	}
@@ -183,6 +194,7 @@ func (m *Machine[S, E, D]) enqueueChange(next S, err error) {
 }
 
 func (m *Machine[S, E, D]) runNotifier() {
+	pgo.AllowLib("sync")
 	defer close(m.notifyDone)
 
 	m.mu.Lock()
@@ -206,12 +218,14 @@ func (m *Machine[S, E, D]) runNotifier() {
 }
 
 func (m *Machine[S, E, D]) emit(event E) {
+	pgo.Allow()
 	_, _ = m.Emit(event)
 }
 
 // Close stops the machine, cancels the active ExecuteFunc, and waits for the
 // executor (including OnExit) to finish or ctx to expire.
 func (m *Machine[S, E, D]) Close(ctx context.Context) error {
+	pgo.AllowLib("context")
 	m.shutdown()
 	select {
 	case <-m.done:
@@ -228,6 +242,7 @@ func (m *Machine[S, E, D]) Close(ctx context.Context) error {
 
 // run executes the latest state's ExecuteFunc one at a time until shutdown.
 func (m *Machine[S, E, D]) run(stop func() bool) {
+	pgo.AllowLib("sync", "context")
 	defer close(m.done)
 	defer stop()
 
@@ -290,6 +305,7 @@ func (m *Machine[S, E, D]) run(stop func() bool) {
 }
 
 func (m *Machine[S, E, D]) shutdown() {
+	pgo.AllowLib("sync")
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {

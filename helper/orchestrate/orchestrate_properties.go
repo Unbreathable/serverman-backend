@@ -6,15 +6,22 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/Liphium/pgo"
 )
 
 // EditServerProperties updates or appends key=value entries in server.properties,
 // preserving existing comments, blank lines, and ordering of untouched keys.
 func (o *Orchestrate) EditServerProperties(updates map[string]string) error {
+	pgo.AllowLib("path/filepath")
+	pgo.Uses(PermServerPropertiesWrite)
+
 	return editPropertiesFile(filepath.Join(o.filesDir(), "server.properties"), updates)
 }
 
 func editPropertiesFile(path string, updates map[string]string) error {
+	pgo.AllowLib("os", "path/filepath")
+
 	if len(updates) == 0 {
 		return nil
 	}

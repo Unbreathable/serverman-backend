@@ -4,11 +4,29 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/Liphium/pgo"
+	"github.com/Unbreathable/serverman-backend/blockbucket"
+	"github.com/Unbreathable/serverman-backend/helper/connector"
 	"github.com/Unbreathable/serverman-backend/helper/orchestrate"
 )
 
 // stateSync initializes a fresh Orchestrate and runs the initial file sync.
 func stateSync(ctx context.Context, d *data, emit func(input)) (ServerState, error) {
+	pgo.Allow(
+		connector.PermSendStartHosting,
+		connector.PermSendVersionsAll,
+		connector.PermSendVersionsSince,
+		orchestrate.PermDownload,
+		orchestrate.PermServerSync,
+		blockbucket.PermStorageClose,
+		blockbucket.PermStorageDelete,
+		blockbucket.PermStorageRead,
+		blockbucket.PermStorageWrite,
+		blockbucket.PermVersionsClose,
+		blockbucket.PermVersionsRead,
+		blockbucket.PermVersionsWrite,
+	)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Liphium/neoroute/client/sdk/v2")
 	if d.orchestrate != nil {
 		d.orchestrate.Close()
 		d.orchestrate = nil

@@ -4,19 +4,34 @@ import (
 	"slices"
 
 	"github.com/Liphium/neoroute/v2"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 )
 
+var (
+	PermBridgeOpen      = pgo.Perm()
+	PermBridgeClose     = pgo.Perm()
+	PermBridgeSend      = pgo.Perm()
+	PermBridgeAbort     = pgo.Perm()
+	PermBridgeTerminate = pgo.Perm()
+)
+
 func (s *Server) OpenBridge(adapter neoroute.Adapter) {
+	pgo.AllowLib("github.com/Liphium/neoroute/v2")
+	pgo.Uses(PermBridgeOpen)
 	s.BridgeRegistry.Register("root", adapter)
 }
 
 func (s *Server) CloseBridge() {
+	pgo.AllowLib("github.com/Liphium/neoroute/v2")
+	pgo.Uses(PermBridgeClose)
 	s.BridgeRegistry.UnregisterAll()
 }
 
 func (s *Server) SendToBridge(id *string, ownId, ownToken string, seq uint8, packet []byte, adapter neoroute.Adapter) error {
+	pgo.AllowLib("sync", "github.com/Liphium/neoroute/v2")
+	pgo.Uses(PermBridgeSend)
 	s.lockMu.RLock()
 	if id != nil && ownToken != s.lockToken {
 		s.lockMu.RUnlock()
@@ -46,6 +61,8 @@ func (s *Server) SendToBridge(id *string, ownId, ownToken string, seq uint8, pac
 }
 
 func (s *Server) AbortBridgeConn(ownId string) error {
+	pgo.AllowLib("github.com/Liphium/neoroute/v2")
+	pgo.Uses(PermBridgeAbort)
 	if !slices.Contains(s.BridgeRegistry.GetAdapters(), ownId) {
 		return nil
 	}
@@ -57,6 +74,8 @@ func (s *Server) AbortBridgeConn(ownId string) error {
 }
 
 func (s *Server) TerminateBridgeConn(ownToken string, id string) error {
+	pgo.AllowLib("sync", "github.com/Liphium/neoroute/v2")
+	pgo.Uses(PermBridgeTerminate)
 	s.lockMu.RLock()
 	if ownToken != s.lockToken {
 		s.lockMu.RUnlock()

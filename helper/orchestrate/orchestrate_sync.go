@@ -7,12 +7,18 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
+	"github.com/Unbreathable/serverman-backend/helper/connector"
 )
 
 // Sync fetches missing versions from the server, downloads & applies real files into local storage,
 // materializes the files/ directory, and starts background syncers.
 func (o *Orchestrate) Sync(ctx context.Context) error {
+	pgo.Allow(blockbucket.PermStorageDelete, blockbucket.PermStorageRead, blockbucket.PermStorageWrite, blockbucket.PermVersionsRead, blockbucket.PermVersionsWrite, PermDownload, connector.PermSendVersionsAll, connector.PermSendVersionsSince)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "os")
+	pgo.Uses(PermServerSync)
+
 	// Drop any unconfirmed pending blobs left over from a previous crash.
 	if err := o.storage.DeletePrefix(blockbucket.BlobPrefixPending); err != nil {
 		return fmt.Errorf("clear pending: %w", err)
@@ -125,6 +131,9 @@ func (o *Orchestrate) Sync(ctx context.Context) error {
 }
 
 func (o *Orchestrate) fetchVersions() ([]blockbucket.Version, error) {
+	pgo.Allow(connector.PermSendVersionsAll, connector.PermSendVersionsSince, blockbucket.PermVersionsRead)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Liphium/neoroute/client/sdk/v2", "time")
+
 	seq, err := o.vm.LatestSeq()
 	if err != nil {
 		return nil, fmt.Errorf("latest seq: %w", err)
@@ -184,6 +193,8 @@ func compactVersions(versions []blockbucket.Version) []blockbucket.Version {
 }
 
 func (o *Orchestrate) initSyncers() error {
+	pgo.AllowLib("context")
+
 	o.syncers = []Syncer{
 		&NotificationSyncer{
 			filesDir: o.filesDir(),
@@ -217,6 +228,9 @@ func (o *Orchestrate) initSyncers() error {
 }
 
 func writeObjectToDisk(store blockbucket.Storage, key blockbucket.BlobKey, destPath string) error {
+	pgo.Allow(blockbucket.PermStorageRead)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "os", "path/filepath", "io")
+
 	r, err := store.Get(key)
 	if err != nil {
 		return fmt.Errorf("get %q: %w", key, err)

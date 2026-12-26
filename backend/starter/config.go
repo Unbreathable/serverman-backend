@@ -5,6 +5,7 @@ import (
 	"github.com/Liphium/magic/v4"
 	"github.com/Liphium/magic/v4/mconfig"
 	"github.com/Liphium/magic/v4/scripting"
+	"github.com/Liphium/pgo"
 	"github.com/spf13/pflag"
 )
 
@@ -12,9 +13,14 @@ var uuidsFlag = pflag.String("uuids", "", "comma-separated list of allowed Minec
 
 // BuildMagicConfig defines the development services and environment for Magic.
 func BuildMagicConfig() magic.Config {
+	pgo.AllowLib("github.com/Liphium/magic/v4/scripting")
 	return magic.Config{
 		AppName: "serverman-backend",
 		PlanDeployment: func(ctx *mconfig.Context) {
+			pgo.AllowLib(
+				"github.com/Liphium/magic/pkg/databases/postgres",
+				"github.com/Liphium/magic/v4/mconfig",
+			)
 			pg := postgres.NewDriver("postgres:18").NewDatabase("serverman")
 			ctx.Register(pg)
 

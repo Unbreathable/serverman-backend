@@ -12,8 +12,14 @@ import (
 
 	"github.com/Liphium/lutil"
 	"github.com/Liphium/neoroute/v2"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/util"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
+)
+
+var (
+	PermServerHostLock = pgo.Perm()
+	PermServerReady    = pgo.Perm()
 )
 
 var log = lutil.NewLogger("servers")
@@ -38,6 +44,8 @@ type Server struct {
 }
 
 func NewServer(id string, serverDir string) (*Server, error) {
+	pgo.Allow(blockbucket.PermVersionsClose)
+	pgo.AllowLib("os", "path/filepath", "github.com/Liphium/neoroute/v2", "github.com/Unbreathable/serverman-backend/blockbucket")
 	if err := os.MkdirAll(serverDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -61,6 +69,8 @@ func NewServer(id string, serverDir string) (*Server, error) {
 }
 
 func (s *Server) Close() {
+	pgo.Allow(blockbucket.PermStorageClose, blockbucket.PermVersionsClose, PermBridgeClose)
+	pgo.AllowLib("github.com/Liphium/neoroute/v2", "github.com/Unbreathable/serverman-backend/blockbucket")
 	_ = s.VM.Close()
 	_ = s.Storage.Close()
 	s.CloseBridge()
@@ -69,6 +79,9 @@ func (s *Server) Close() {
 
 // Lock locks the server to one user, returning whether we used the token to lock.
 func (s *Server) Lock(token string, adapter neoroute.Adapter) bool {
+	pgo.Allow(PermBridgeOpen)
+	pgo.AllowLib("sync", "time", "github.com/Liphium/neoroute/v2")
+	pgo.Uses(PermServerHostLock)
 	s.lockMu.Lock()
 	defer s.lockMu.Unlock()
 
@@ -91,6 +104,8 @@ func (s *Server) Lock(token string, adapter neoroute.Adapter) bool {
 
 // MarkReady marks the server as ready if token matches the current host, and broadcasts ServerReadyEvent.
 func (s *Server) MarkReady(token string) bool {
+	pgo.AllowLib("crypto/subtle", "sync", "github.com/Liphium/neoroute/v2")
+	pgo.Uses(PermServerReady)
 	s.lockMu.Lock()
 	if s.lockToken == "" || subtle.ConstantTimeCompare([]byte(s.lockToken), []byte(token)) != 1 {
 		s.lockMu.Unlock()
@@ -106,6 +121,7 @@ func (s *Server) MarkReady(token string) bool {
 // OnConnect registers the provided token and adapter, generating a new token if empty or already taken.
 // Returns the assigned token, whether the server is hosted & ready, and whether a host is still starting up.
 func (s *Server) OnConnect(token string, adapter neoroute.Adapter) (string, bool, bool) {
+	pgo.AllowLib("sync", "github.com/Liphium/neoroute/v2", "github.com/Unbreathable/serverman-backend/backend/util")
 	s.lockMu.Lock()
 	defer s.lockMu.Unlock()
 
@@ -124,6 +140,9 @@ func (s *Server) OnConnect(token string, adapter neoroute.Adapter) (string, bool
 
 // Unlock unlocks the server if the token matches. If the token does not match, it does nothing.
 func (s *Server) Unlock(token string) {
+	pgo.Allow(PermBridgeClose)
+	pgo.AllowLib("sync", "time", "github.com/Liphium/neoroute/v2")
+	pgo.Uses(PermServerHostLock)
 	s.lockMu.Lock()
 	defer s.lockMu.Unlock()
 
@@ -145,6 +164,8 @@ func (s *Server) Unlock(token string) {
 
 // OnDisconnect should be called when the user with that token disconnects.
 func (s *Server) OnDisconnect(id string, token string) {
+	pgo.Allow(PermBridgeAbort)
+	pgo.AllowLib("sync", "time", "github.com/Liphium/neoroute/v2")
 	s.lockMu.Lock()
 	defer s.lockMu.Unlock()
 	s.Events.Unregister(token)
@@ -180,6 +201,7 @@ func (s *Server) OnDisconnect(id string, token string) {
 
 // ValidateToken reports whether token matches the current lock token.
 func (s *Server) ValidateToken(token string) bool {
+	pgo.AllowLib("crypto/subtle", "sync")
 	s.lockMu.RLock()
 	defer s.lockMu.RUnlock()
 
@@ -191,6 +213,7 @@ func (s *Server) ValidateToken(token string) bool {
 
 // ObjectLock acquires the striped mutex for the given object ID and returns its unlock function.
 func (s *Server) ObjectLock(objectId string) func() {
+	pgo.AllowLib("sync")
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(objectId))
 	mu := &s.objectLocks[h.Sum32()%uint32(len(s.objectLocks))]

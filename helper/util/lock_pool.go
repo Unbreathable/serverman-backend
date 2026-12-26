@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"sync"
+
+	"github.com/Liphium/pgo"
 )
 
 type fifoLock struct {
@@ -13,6 +15,7 @@ type fifoLock struct {
 }
 
 func (l *fifoLock) lock() func() {
+	pgo.AllowLib("sync")
 	myDone := make(chan struct{})
 	l.mu.Lock()
 	prev := l.tail
@@ -41,6 +44,7 @@ func NewLockPool[K ~string](stripes int) *LockPool[K] {
 }
 
 func (p *LockPool[K]) index(key K) int {
+	pgo.AllowLib("hash/fnv")
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(key))
 	return int(h.Sum32() % uint32(len(p.locks)))
@@ -48,12 +52,14 @@ func (p *LockPool[K]) index(key K) int {
 
 // Lock acquires the FIFO lock for key and returns an unlock function.
 func (p *LockPool[K]) Lock(key K) func() {
+	pgo.Allow()
 	return p.locks[p.index(key)].lock()
 }
 
 // LockAll acquires the FIFO locks for all keys in deterministic stripe order
 // (deduplicating colliding stripes) and returns a single unlock function.
 func (p *LockPool[K]) LockAll(keys ...K) func() {
+	pgo.Allow()
 	if len(keys) == 0 {
 		return func() {}
 	}

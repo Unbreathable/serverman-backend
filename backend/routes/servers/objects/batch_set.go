@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/backend/internal/localization"
 	"github.com/Unbreathable/serverman-backend/backend/util"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
@@ -11,6 +12,13 @@ import (
 )
 
 func batchSet(c echo.Context) error {
+	pgo.Allow(blockbucket.PermStorageWrite, blockbucket.PermVersionsWrite)
+	pgo.AllowLib(
+		"net/http",
+		"github.com/Unbreathable/serverman-backend/blockbucket",
+		"github.com/Unbreathable/serverman-backend/backend/internal/localization",
+		"github.com/Unbreathable/serverman-backend/backend/util",
+	)
 	server := getServer(c)
 
 	body := http.MaxBytesReader(c.Response(), c.Request().Body, blockbucket.MaxFileSize)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Liphium/lutil"
+	"github.com/Liphium/pgo"
 )
 
 var (
@@ -44,6 +45,7 @@ type Batcher[I any] struct {
 //
 // batchFunc can be blocking, for every batch, we start a goroutine that waits for this.
 func NewBatcher[I any](batchDuration time.Duration, maxAmount int, batchFunc func(context.Context, []I) error) *Batcher[I] {
+	pgo.AllowLib("github.com/Liphium/lutil", "context", "sync")
 	if maxAmount <= 0 {
 		lutil.Fatal(log, "batcher: Batching options max amount can't be zero")
 	}
@@ -76,6 +78,7 @@ type waiter[I any] struct {
 //
 // The list return is always not nil, only non nil errors are in the batchoutput list.
 func (b *Batcher[I]) Do(inputs []I) []BatchOutput[I] {
+	pgo.AllowLib("sync")
 	outputs := []BatchOutput[I]{}
 
 	waiters := []waiter[I]{}
@@ -140,6 +143,7 @@ func (b *Batcher[I]) Do(inputs []I) []BatchOutput[I] {
 
 // DoOne submits a single task to the batcher and returns its error directly.
 func (b *Batcher[I]) DoOne(input I) error {
+	pgo.Allow()
 	out := b.Do([]I{input})
 	if len(out) == 0 {
 		return nil
@@ -149,6 +153,7 @@ func (b *Batcher[I]) DoOne(input I) error {
 
 // runBatch is for when we are locked + want to run the entire current batch in queue
 func (b *Batcher[I]) runBatchLocked() {
+	pgo.AllowLib("sync")
 
 	// Copy + clear the queue (+ others), then run the batch in a goroutine
 	in, errPtr, queueChan := b.queue, b.queueErr, b.queueChan
@@ -177,6 +182,7 @@ func (b *Batcher[I]) runBatchLocked() {
 
 // runTimerLocked start s a timer that will send the batch anyway after BatchDuration, mutex has to be locked for it
 func (b *Batcher[I]) runTimerLocked() {
+	pgo.AllowLib("time", "sync")
 	if b.timer == nil {
 		var t *time.Timer
 		t = time.AfterFunc(b.batchDuration, func() {
@@ -202,6 +208,7 @@ func (b *Batcher[I]) runTimerLocked() {
 
 // flushLocked executes the current batch at the end of a timer, the mutex has to be locked for it
 func (b *Batcher[I]) flushLocked() {
+	pgo.AllowLib("time")
 	if b.timer != nil {
 		b.timer.Stop()
 		b.timer = nil
@@ -215,6 +222,7 @@ func (b *Batcher[I]) flushLocked() {
 // SetImmediate toggles immediate mode. When enabled, any currently queued items are
 // flushed right away and subsequent Do calls dispatch immediately without waiting for batchDuration.
 func (b *Batcher[I]) SetImmediate(immediate bool) {
+	pgo.AllowLib("sync")
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
@@ -230,6 +238,7 @@ func (b *Batcher[I]) SetImmediate(immediate bool) {
 //
 // CAN NOT BE CALLED FROM WITHIN THE BATCHER.
 func (b *Batcher[I]) Flush() {
+	pgo.AllowLib("sync")
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 
@@ -243,6 +252,7 @@ func (b *Batcher[I]) Flush() {
 //
 // CAN NOT BE CALLED FROM WITHIN THE BATCHER.
 func (b *Batcher[I]) Close() {
+	pgo.AllowLib("sync")
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 

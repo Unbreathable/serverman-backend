@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/fsnotify/fsnotify"
 )
@@ -35,6 +36,8 @@ type NotificationSyncer struct {
 
 // Start implements [Syncer].
 func (n *NotificationSyncer) Start(ctx context.Context, onError func(error)) error {
+	pgo.AllowLib("os", "github.com/fsnotify/fsnotify", "context", "sync")
+
 	n.onError = onError
 
 	if err := os.MkdirAll(n.filesDir, 0o755); err != nil {
@@ -114,7 +117,23 @@ func (n *NotificationSyncer) Start(ctx context.Context, onError func(error)) err
 	return nil
 }
 
+func (n *NotificationSyncer) sharedFiles() []string {
+	return nil
+}
+
+func (n *NotificationSyncer) filesToWatch() []string {
+	pgo.AllowLib("path/filepath")
+
+	files := []string{
+		filepath.Join(n.filesDir, "server.properties"),
+	}
+
+	return files
+}
+
 func (n *NotificationSyncer) handleEvent(ctx context.Context, event fsnotify.Event) {
+	pgo.AllowLib("github.com/fsnotify/fsnotify", "os", "sync")
+
 	if event.Has(fsnotify.Create) {
 		if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
 
@@ -142,6 +161,8 @@ func (n *NotificationSyncer) handleEvent(ctx context.Context, event fsnotify.Eve
 }
 
 func (n *NotificationSyncer) schedule(ctx context.Context, path string, delay time.Duration) {
+	pgo.AllowLib("path/filepath", "sync", "time")
+
 	rel, err := filepath.Rel(n.filesDir, path)
 	if err != nil || rel == "." || strings.HasPrefix(rel, "..") || shouldIgnoreFile(rel) {
 		return
@@ -187,6 +208,9 @@ func (n *NotificationSyncer) schedule(ctx context.Context, path string, delay ti
 }
 
 func (n *NotificationSyncer) syncPath(fullPath, relPath string) error {
+	pgo.Allow(PermUpload, PermUploadDelete, blockbucket.PermStorageWrite, blockbucket.PermVersionsRead)
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "os")
+
 	objectId := blockbucket.FileObjectId(relPath)
 
 	info, err := os.Stat(fullPath)
@@ -204,6 +228,8 @@ func (n *NotificationSyncer) syncPath(fullPath, relPath string) error {
 }
 
 func (n *NotificationSyncer) stopAllTimers() {
+	pgo.AllowLib("sync", "time")
+
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for path, t := range n.timers {
@@ -215,6 +241,9 @@ func (n *NotificationSyncer) stopAllTimers() {
 // Flush implements [Syncer]. It stops all pending debounce timers, flushes any in-flight
 // batched uploads, and immediately uploads/deletes the pending paths via UploadFilesImmediate.
 func (n *NotificationSyncer) Flush(ctx context.Context) error {
+	pgo.Allow(PermUploadFlush, PermUpload, blockbucket.PermStorageWrite, blockbucket.PermVersionsRead)
+	pgo.AllowLib("sync", "time", "path/filepath", "github.com/Unbreathable/serverman-backend/blockbucket")
+
 	n.syncWg.Wait()
 
 	n.mu.Lock()
@@ -250,6 +279,8 @@ func (n *NotificationSyncer) Flush(ctx context.Context) error {
 
 // watchTree recursively adds root and all of its subdirectories to e.watcher.
 func (n *NotificationSyncer) watchTree(root string) error {
+	pgo.AllowLib("path/filepath")
+
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -265,6 +296,8 @@ func (n *NotificationSyncer) watchTree(root string) error {
 }
 
 func shouldIgnoreFile(relPath string) bool {
+	pgo.AllowLib("path/filepath")
+
 	slash := filepath.ToSlash(relPath)
 	base := filepath.Base(slash)
 	if base == "session.lock" || strings.HasSuffix(base, ".tmp") {

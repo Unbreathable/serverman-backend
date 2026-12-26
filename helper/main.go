@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"github.com/Liphium/lutil"
+	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/helper/util"
 )
 
@@ -25,6 +26,7 @@ const directoryName = "kukiage-helper"
 var log *slog.Logger
 
 func init() {
+	pgo.AllowLib("os", "github.com/Liphium/lutil")
 	if os.Getenv("MINIMUM_LOG_LEVEL") == "" {
 		_ = os.Setenv("MINIMUM_LOG_LEVEL", "info")
 	}
@@ -32,6 +34,8 @@ func init() {
 }
 
 func main() {
+	pgo.AllowLib("context", "flag", "log/slog", "net", "net/url", "os", "os/signal", "path/filepath", "sync", "github.com/Liphium/lutil")
+
 	rawURL := flag.String("url", "", "server URL (required)")
 	id := flag.String("id", "", "ID of the server to pull (required)")
 	accountId := flag.String("account", "test", "UUID of the minecraft account (required)")

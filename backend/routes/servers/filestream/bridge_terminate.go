@@ -2,10 +2,18 @@ package filestream
 
 import (
 	"github.com/Liphium/neoroute/v2"
+	"github.com/Liphium/pgo"
+	"github.com/Unbreathable/serverman-backend/backend/internal/servers"
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 )
 
 func TerminateBridge(ctx *neoroute.Ctx[Data], req blockbucket.BridgeCloseRequest) {
+	pgo.Allow(servers.PermBridgeTerminate)
+	pgo.AllowLib(
+		"sync",
+		"log/slog",
+		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
+	)
 	data := ctx.Session().Data()
 
 	srv := data.Server
