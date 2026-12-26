@@ -14,7 +14,6 @@ import (
 
 	"github.com/Liphium/lutil"
 	"github.com/Liphium/pgo"
-	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/util"
 )
 
@@ -27,7 +26,7 @@ const serverStopTimeout = 20 * time.Second
 // If the server exits after becoming ready, onExit is called (if non-nil).
 func (o *Orchestrate) StartServer(ctx context.Context, onExit func(error)) error {
 	pgo.Allow(PermServerPropertiesWrite, PermServerStop)
-	pgo.AllowLib("sync", "net", "os", "os/exec")
+	pgo.AllowLib("io", "log/slog", "net", "os", "os/exec", "path/filepath", "sync", "time")
 	pgo.Uses(PermServerStart)
 
 	if o.javaBin == "" || o.serverJar == "" {
@@ -182,7 +181,8 @@ func (o *Orchestrate) StopServer() error {
 // FlushUploads flushes all syncers (submitting any debounced changes) and then
 // flushes the uploader and waits for all in-flight uploads to finish.
 func (o *Orchestrate) FlushUploads(ctx context.Context) error {
-	pgo.Allow(PermUploadFlush, PermUpload, blockbucket.PermStorageWrite, blockbucket.PermVersionsRead)
+	pgo.Allow(PermUploadFlush, PermUpload)
+	pgo.AllowLib("sync", "time", "github.com/Unbreathable/serverman-backend/helper/util")
 
 	var firstErr error
 	for _, s := range o.syncers {

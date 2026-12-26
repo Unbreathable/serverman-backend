@@ -13,7 +13,7 @@ import (
 // EditServerProperties updates or appends key=value entries in server.properties,
 // preserving existing comments, blank lines, and ordering of untouched keys.
 func (o *Orchestrate) EditServerProperties(updates map[string]string) error {
-	pgo.AllowLib("path/filepath")
+	pgo.AllowLib("os", "path/filepath")
 	pgo.Uses(PermServerPropertiesWrite)
 
 	return editPropertiesFile(filepath.Join(o.filesDir(), "server.properties"), updates)

@@ -20,7 +20,20 @@ import (
 var log = lutil.NewLogger("servers")
 
 func SetupRoutes(ctx internal.RouteContext, g *echo.Group) *websocket_transporter.Transporter[filestream.Data] {
-	pgo.AllowLib("github.com/Liphium/lutil", "github.com/Unbreathable/serverman-backend/backend/internal/auth", "github.com/Unbreathable/serverman-backend/backend/internal/servers", "github.com/Unbreathable/serverman-backend/backend/routes/servers/filestream", "github.com/Unbreathable/serverman-backend/backend/routes/servers/objects", "github.com/labstack/echo/v4", "os", "path/filepath")
+	pgo.AllowLib(
+		"internal/abi",
+		"os",
+		"path/filepath",
+		"sync",
+		"github.com/Liphium/lutil",
+		"github.com/Liphium/neoroute/v2",
+		"github.com/Unbreathable/serverman-backend/backend/internal/auth",
+		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
+		"github.com/Unbreathable/serverman-backend/backend/routes/servers/filestream",
+		"github.com/Unbreathable/serverman-backend/backend/routes/servers/objects",
+		"github.com/labstack/echo/v4",
+		"gorm.io/gorm",
+	)
 
 	// Mount the filestream transporter
 	dataDir, err := filepath.Abs(os.Getenv("DATA_DIRECTORY"))

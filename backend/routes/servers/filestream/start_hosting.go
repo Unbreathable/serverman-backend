@@ -8,8 +8,8 @@ import (
 )
 
 func StartHosting(ctx *neoroute.OkCtx[Data]) error {
-	pgo.Allow(servers.PermServerHostLock, servers.PermBridgeOpen)
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/servers")
+	pgo.Allow(servers.PermServerHostLock)
+	pgo.AllowLib("sync", "github.com/Unbreathable/serverman-backend/backend/internal/servers")
 	data, err := ensureBridgeAdapter(ctx.Session())
 	if err != nil {
 		return err

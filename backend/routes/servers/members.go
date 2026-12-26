@@ -22,7 +22,7 @@ type MemberAddResponse struct {
 
 func addMember(mgr *servers.ServerManager) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/localization", "gorm.io/gorm", "net/http", "uuid")
+		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/auth", "github.com/Unbreathable/serverman-backend/backend/internal/localization", "gorm.io/gorm", "net/http", "uuid")
 		var req MemberAddRequest
 		if err := c.Bind(&req); err != nil {
 			return localization.ErrInvalidRequest.Base(err)
@@ -62,7 +62,7 @@ func addMember(mgr *servers.ServerManager) echo.HandlerFunc {
 
 func removeMember(mgr *servers.ServerManager) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		pgo.AllowLib("gorm.io/gorm", "net/http")
+		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/auth", "gorm.io/gorm", "net/http")
 		memberId := c.Param("memberId")
 		if memberId == "" {
 			return localization.ErrInvalidRequest

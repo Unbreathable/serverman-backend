@@ -88,6 +88,7 @@ func (e *ChunkSyncer) Start(ctx context.Context, onError func(error)) error {
 // goroutines to finish (or ctx to be canceled).
 func (e *ChunkSyncer) Flush(ctx context.Context) error {
 	pgo.Allow(PermUploadFlush)
+	pgo.AllowLib("sync", "time", "github.com/Unbreathable/serverman-backend/helper/util")
 
 	if e.uploader != nil {
 		e.uploader.Flush(ctx)
@@ -286,7 +287,7 @@ func (e *ChunkSyncer) readLocalChunk(objectId blockbucket.ObjectId) ([]byte, boo
 
 func (e *ChunkSyncer) getChunk(ctx context.Context, objectId blockbucket.ObjectId) ([]byte, bool, error) {
 	pgo.Allow(PermDownload, blockbucket.PermStorageRead, blockbucket.PermVersionsRead)
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket")
+	pgo.AllowLib("context", "sync", "time", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/util", "golang.org/x/sync/semaphore")
 
 	if data, ok, err := e.readLocalChunk(objectId); err != nil || ok {
 		return data, ok, err
@@ -313,7 +314,7 @@ func (e *ChunkSyncer) getChunk(ctx context.Context, objectId blockbucket.ObjectI
 
 func (e *ChunkSyncer) batchGetChunks(_ context.Context, keys []blockbucket.ObjectId) ([][]byte, error) {
 	pgo.Allow(PermDownload, blockbucket.PermStorageRead, blockbucket.PermVersionsRead)
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket")
+	pgo.AllowLib("sync", "github.com/Unbreathable/serverman-backend/blockbucket")
 
 	results := make([][]byte, len(keys))
 	var missingIdx []int
@@ -399,7 +400,7 @@ func (e *ChunkSyncer) putChunks(ctx context.Context, keys []blockbucket.ObjectId
 
 func (e *ChunkSyncer) deleteChunk(_ context.Context, objectId blockbucket.ObjectId) error {
 	pgo.Allow(blockbucket.PermStorageDelete, PermUploadDelete)
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket")
+	pgo.AllowLib("context", "sync", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/util", "golang.org/x/sync/semaphore")
 
 	_ = e.storage.Delete(objectId.PendingKey())
 	_ = e.storage.Delete(objectId.CompleteKey())

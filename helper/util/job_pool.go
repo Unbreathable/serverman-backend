@@ -79,7 +79,7 @@ func (j *JobPool) Do(ctx context.Context, handler func(ctx context.Context) erro
 //
 // Returns a list of job errors bound to the exact index of the handlers slice.
 func (j *JobPool) DoAll(ctx context.Context, handlers []func(ctx context.Context) error) []error {
-	pgo.AllowLib("sync/atomic", "golang.org/x/sync/errgroup")
+	pgo.AllowLib("context", "sync", "sync/atomic", "golang.org/x/sync/errgroup", "golang.org/x/sync/semaphore")
 	if len(handlers) == 0 {
 		return nil
 	}

@@ -15,19 +15,11 @@ import (
 func stateSync(ctx context.Context, d *data, emit func(input)) (ServerState, error) {
 	pgo.Allow(
 		connector.PermSendStartHosting,
-		connector.PermSendVersionsAll,
-		connector.PermSendVersionsSince,
-		orchestrate.PermDownload,
 		orchestrate.PermServerSync,
 		blockbucket.PermStorageClose,
-		blockbucket.PermStorageDelete,
-		blockbucket.PermStorageRead,
-		blockbucket.PermStorageWrite,
 		blockbucket.PermVersionsClose,
-		blockbucket.PermVersionsRead,
-		blockbucket.PermVersionsWrite,
 	)
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Liphium/neoroute/client/sdk/v2", "github.com/Unbreathable/serverman-backend/helper/orchestrate/games")
+	pgo.AllowLib("os", "path/filepath", "sync", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Liphium/neoroute/client/sdk/v2", "github.com/Unbreathable/serverman-backend/helper/orchestrate/games")
 
 	if d.orchestrate != nil {
 		d.orchestrate.Close()

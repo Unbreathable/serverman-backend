@@ -34,7 +34,7 @@ func init() {
 }
 
 func main() {
-	pgo.AllowLib("context", "flag", "log/slog", "net", "net/url", "os", "os/signal", "path/filepath", "sync", "github.com/Liphium/lutil")
+	pgo.AllowLib("context", "flag", "log/slog", "net", "net/url", "os", "os/signal", "path/filepath", "sync", "github.com/Liphium/lutil", "github.com/gofrs/flock")
 
 	rawURL := flag.String("url", "", "server URL (required)")
 	id := flag.String("id", "", "ID of the server to pull (required)")

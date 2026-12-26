@@ -20,7 +20,7 @@ type ChallengeResponse struct {
 
 func challenge(a *iauth.Auth) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		pgo.Allow(iauth.PermAuthChallenge, iauth.PermAuthRead)
+		pgo.Allow(iauth.PermAuthChallenge)
 		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/auth", "github.com/Unbreathable/serverman-backend/backend/internal/localization")
 		var req ChallengeRequest
 		if err := c.Bind(&req); err != nil {

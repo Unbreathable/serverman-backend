@@ -55,7 +55,7 @@ type Downloader struct {
 
 // NewDownloader creates a Downloader targeting baseURL (e.g. http://host/servers/<id>/objects).
 func NewDownloader(baseURL *url.URL, token string, store blockbucket.Storage) *Downloader {
-	pgo.AllowLib("resty.dev/v3", "github.com/Unbreathable/serverman-backend/helper/util", "context", "github.com/Liphium/lutil", "sync")
+	pgo.AllowLib("resty.dev/v3", "github.com/Unbreathable/serverman-backend/helper/util", "context", "github.com/Liphium/lutil", "sync", "golang.org/x/sync/semaphore")
 
 	copied := *baseURL
 	d := &Downloader{
@@ -78,7 +78,7 @@ func NewDownloader(baseURL *url.URL, token string, store blockbucket.Storage) *D
 // Download enqueues a single blob download and blocks until it is stored or ctx is canceled.
 // Concurrent requests for the same key and expected hash are deduplicated.
 func (d *Downloader) Download(ctx context.Context, req DownloadRequest) error {
-	pgo.AllowLib("sync", "time", "github.com/Unbreathable/serverman-backend/helper/util")
+	pgo.AllowLib("context", "golang.org/x/sync/semaphore", "sync", "time", "github.com/Unbreathable/serverman-backend/helper/util")
 	pgo.Uses(PermDownload)
 
 	d.mu.Lock()

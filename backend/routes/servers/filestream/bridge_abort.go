@@ -12,6 +12,7 @@ func AbortBridge(ctx *neoroute.Ctx[Data], req blockbucket.BridgeAbortedEvent) {
 	pgo.AllowLib(
 		"sync",
 		"log/slog",
+		"github.com/Liphium/neoroute/v2",
 		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
 	)
 	data := ctx.Session().Data()

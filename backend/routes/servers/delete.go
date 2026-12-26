@@ -12,7 +12,7 @@ import (
 func deleteServer(mgr *servers.ServerManager) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		pgo.Allow(blockbucket.PermStorageClose, blockbucket.PermVersionsClose, servers.PermServerDelete, servers.PermBridgeClose)
-		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/servers", "gorm.io/gorm", "log/slog", "net/http", "uuid")
+		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/auth", "github.com/Unbreathable/serverman-backend/backend/internal/servers", "gorm.io/gorm", "log/slog", "net/http", "sync", "uuid")
 		member, err := checkMember(mgr, c)
 		if err != nil {
 			return err

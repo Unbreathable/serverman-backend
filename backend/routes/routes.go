@@ -11,7 +11,25 @@ import (
 )
 
 func SetupRoutes(ctx internal.RouteContext, g *echo.Group) {
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/routes/auth", "github.com/Unbreathable/serverman-backend/backend/routes/servers", "github.com/labstack/echo/v4")
+	pgo.AllowLib(
+		"internal/abi",
+		"os",
+		"path/filepath",
+		"sync",
+		"time",
+		"github.com/Liphium/lutil",
+		"github.com/Liphium/neoroute/v2",
+		"github.com/Unbreathable/serverman-backend/backend/internal/auth",
+		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
+		"github.com/Unbreathable/serverman-backend/backend/routes/auth",
+		"github.com/Unbreathable/serverman-backend/backend/routes/servers",
+		"github.com/Unbreathable/serverman-backend/backend/routes/servers/filestream",
+		"github.com/Unbreathable/serverman-backend/backend/routes/servers/objects",
+		"github.com/dgraph-io/ristretto/v2",
+		"github.com/labstack/echo/v4",
+		"gorm.io/gorm",
+		"resty.dev/v3",
+	)
 
 	// Auth routes
 	ctx.Auth = auth.SetupRoutes(ctx, g.Group("/auth"))

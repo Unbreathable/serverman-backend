@@ -14,7 +14,7 @@ const defaultMojangServerURL = "https://sessionserver.mojang.com/session/minecra
 var MojangServerURL = defaultMojangServerURL
 
 func (a *Auth) callHasJoined(uuid, username, challenge string) error {
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/util", "resty.dev/v3")
+	pgo.AllowLib("os", "github.com/Unbreathable/serverman-backend/backend/util", "resty.dev/v3")
 	if util.IsDev() && MojangServerURL == defaultMojangServerURL {
 		return nil
 	}

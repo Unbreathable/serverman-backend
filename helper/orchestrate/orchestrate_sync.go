@@ -16,7 +16,7 @@ import (
 // materializes the files/ directory, and starts background syncers.
 func (o *Orchestrate) Sync(ctx context.Context) error {
 	pgo.Allow(blockbucket.PermStorageDelete, blockbucket.PermStorageRead, blockbucket.PermStorageWrite, blockbucket.PermVersionsRead, blockbucket.PermVersionsWrite, PermDownload, connector.PermSendVersionsAll, connector.PermSendVersionsSince)
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "os")
+	pgo.AllowLib("context", "net", "os", "path/filepath", "sync", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/fsnotify/fsnotify")
 	pgo.Uses(PermServerSync)
 
 	// Drop any unconfirmed pending blobs left over from a previous crash.
@@ -193,7 +193,7 @@ func compactVersions(versions []blockbucket.Version) []blockbucket.Version {
 }
 
 func (o *Orchestrate) initSyncers() error {
-	pgo.AllowLib("context")
+	pgo.AllowLib("context", "net", "os", "path/filepath", "sync", "github.com/fsnotify/fsnotify")
 
 	o.syncers = []Syncer{
 		&NotificationSyncer{

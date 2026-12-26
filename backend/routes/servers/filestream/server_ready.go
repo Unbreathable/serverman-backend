@@ -10,7 +10,9 @@ import (
 func ServerReady(ctx *neoroute.OkCtx[Data]) error {
 	pgo.Allow(servers.PermServerReady)
 	pgo.AllowLib(
+		"crypto/subtle",
 		"sync",
+		"github.com/Liphium/neoroute/v2",
 		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
 	)
 	data := ctx.Session().Data()

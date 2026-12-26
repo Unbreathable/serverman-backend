@@ -18,6 +18,7 @@ func putObject(c echo.Context) error {
 	pgo.AllowLib(
 		"io",
 		"net/http",
+		"sync",
 		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
 		"github.com/Unbreathable/serverman-backend/backend/internal/localization",
 		"github.com/Unbreathable/serverman-backend/backend/util",

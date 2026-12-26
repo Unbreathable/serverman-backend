@@ -13,6 +13,7 @@ import (
 func VersionsAll(ctx *neoroute.ResCtx[Data, *blockbucket.VersionsSinceResponse]) error {
 	pgo.Allow(blockbucket.PermVersionsRead)
 	pgo.AllowLib(
+		"crypto/subtle",
 		"sync",
 		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
 		"github.com/Unbreathable/serverman-backend/blockbucket",

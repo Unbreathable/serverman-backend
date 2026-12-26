@@ -15,7 +15,9 @@ import (
 func patchObject(c echo.Context) error {
 	pgo.Allow(blockbucket.PermStorageRead, blockbucket.PermStorageWrite, blockbucket.PermStorageDelete, blockbucket.PermVersionsWrite)
 	pgo.AllowLib(
+		"crypto/rand",
 		"net/http",
+		"sync",
 		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
 		"github.com/Unbreathable/serverman-backend/backend/internal/localization",
 		"github.com/Unbreathable/serverman-backend/backend/util",

@@ -69,7 +69,7 @@ type Orchestrate struct {
 
 func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, rootDir, token string, conn *connector.FileStreamConnector, profile Profile, onError func(error)) (*Orchestrate, error) {
 	pgo.Allow(blockbucket.PermStorageClose, blockbucket.PermVersionsClose)
-	pgo.AllowLib("os", "path/filepath", "github.com/Unbreathable/serverman-backend/blockbucket")
+	pgo.AllowLib("context", "net/url", "os", "path/filepath", "resty.dev/v3", "sync", "github.com/Liphium/lutil", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/util", "golang.org/x/sync/semaphore")
 
 	if err := os.MkdirAll(serverDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create server dir: %w", err)

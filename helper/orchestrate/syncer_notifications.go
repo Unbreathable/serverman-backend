@@ -138,7 +138,7 @@ func (n *NotificationSyncer) Start(ctx context.Context, onError func(error)) err
 }
 
 func (n *NotificationSyncer) handleEvent(ctx context.Context, event fsnotify.Event) {
-	pgo.AllowLib("github.com/fsnotify/fsnotify", "os", "sync")
+	pgo.AllowLib("github.com/fsnotify/fsnotify", "os", "sync", "path/filepath", "time")
 
 	if event.Has(fsnotify.Create) {
 		if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
@@ -214,8 +214,8 @@ func (n *NotificationSyncer) schedule(ctx context.Context, path string, delay ti
 }
 
 func (n *NotificationSyncer) syncPath(fullPath, relPath string) error {
-	pgo.Allow(PermUpload, PermUploadDelete, blockbucket.PermStorageWrite, blockbucket.PermVersionsRead)
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/blockbucket", "os")
+	pgo.Allow(PermUpload, PermUploadDelete)
+	pgo.AllowLib("context", "os", "sync", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/util", "golang.org/x/sync/semaphore")
 
 	objectId := blockbucket.FileObjectId(relPath)
 
@@ -247,8 +247,8 @@ func (n *NotificationSyncer) stopAllTimers() {
 // Flush implements [Syncer]. It stops all pending debounce timers, flushes any in-flight
 // batched uploads, and immediately uploads/deletes the pending paths via UploadFilesImmediate.
 func (n *NotificationSyncer) Flush(ctx context.Context) error {
-	pgo.Allow(PermUploadFlush, PermUpload, blockbucket.PermStorageWrite, blockbucket.PermVersionsRead)
-	pgo.AllowLib("sync", "time", "path/filepath", "github.com/Unbreathable/serverman-backend/blockbucket")
+	pgo.Allow(PermUploadFlush, PermUpload)
+	pgo.AllowLib("path/filepath", "sync", "time", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/Unbreathable/serverman-backend/helper/util")
 
 	n.syncWg.Wait()
 

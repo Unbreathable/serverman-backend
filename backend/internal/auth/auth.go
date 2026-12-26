@@ -102,7 +102,7 @@ func IsUUIDAllowed(uuid string) bool {
 // NewChallenge creates a new challenge for logging in with a Minecraft account
 func (a *Auth) NewChallenge(mcUuid string) (*Challenge, error) {
 	pgo.Allow(PermAuthRead)
-	pgo.AllowLib("crypto/rand", "sync/atomic", "time", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/localization", "github.com/Unbreathable/serverman-backend/backend/util", "github.com/dgraph-io/ristretto/v2")
+	pgo.AllowLib("crypto/rand", "os", "sync/atomic", "time", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/localization", "github.com/Unbreathable/serverman-backend/backend/util", "github.com/dgraph-io/ristretto/v2")
 	pgo.Uses(PermAuthChallenge)
 	if !IsUUIDAllowed(mcUuid) {
 		return nil, localization.ErrAuthForbidden
@@ -129,7 +129,7 @@ func (a *Auth) NewChallenge(mcUuid string) (*Challenge, error) {
 
 // RedeemChallenge redeems an open challenge for the auth.
 func (a *Auth) RedeemChallenge(mcUuid, mcUsername, challengeToken string) (string, error) {
-	pgo.AllowLib("sync/atomic", "time", "github.com/Unbreathable/serverman-backend/backend/util", "github.com/dgraph-io/ristretto/v2", "gorm.io/gorm")
+	pgo.AllowLib("crypto/rand", "os", "sync/atomic", "time", "github.com/Unbreathable/serverman-backend/backend/util", "github.com/dgraph-io/ristretto/v2", "gorm.io/gorm", "resty.dev/v3")
 	pgo.Uses(PermAuthChallenge)
 	ch, ok := a.challenges.Get(mcUuid)
 	if !ok || ch.attempts.Add(1) >= 5 {

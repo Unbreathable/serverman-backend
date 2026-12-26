@@ -25,7 +25,7 @@ type CreateAccountArgs struct {
 }
 
 func CreateAccount(args CreateAccountArgs) (auth.Account, error) {
-	pgo.AllowLib("uuid", "github.com/Unbreathable/serverman-backend/backend/internal/services", "gorm.io/gorm")
+	pgo.AllowLib("log/slog", "os", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/services", "gorm.io/driver/postgres", "gorm.io/gorm")
 	svcs := services.Connect()
 
 	id := uuid.New()
@@ -54,7 +54,7 @@ type CreateSessionArgs struct {
 }
 
 func CreateSession(args CreateSessionArgs) (string, error) {
-	pgo.AllowLib("os", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/services", "resty.dev/v3")
+	pgo.AllowLib("log/slog", "os", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/services", "gorm.io/driver/postgres", "gorm.io/gorm", "resty.dev/v3")
 	svcs := services.Connect()
 
 	account, err := resolveAccount(svcs.DB, args.Account)
@@ -108,7 +108,7 @@ type CreateServerArgs struct {
 }
 
 func CreateServer(args CreateServerArgs) (servers.ServerRecord, error) {
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/services", "gorm.io/gorm")
+	pgo.AllowLib("log/slog", "os", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/services", "gorm.io/driver/postgres", "gorm.io/gorm")
 	svcs := services.Connect()
 
 	owner, err := resolveAccount(svcs.DB, args.Owner)
@@ -145,7 +145,7 @@ type AddMemberArgs struct {
 }
 
 func AddMember(args AddMemberArgs) error {
-	pgo.AllowLib("time", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/services", "gorm.io/gorm")
+	pgo.AllowLib("log/slog", "os", "time", "uuid", "github.com/Unbreathable/serverman-backend/backend/internal/services", "gorm.io/driver/postgres", "gorm.io/gorm")
 	svcs := services.Connect()
 
 	serverID, err := uuid.Parse(strings.TrimSpace(args.ServerID))

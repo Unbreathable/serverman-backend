@@ -23,15 +23,31 @@ var log = lutil.NewLogger("starter")
 // Start connects application services and serves the Echo HTTP app.
 func Start() {
 	pgo.AllowLib(
+		"internal/abi",
 		"log/slog",
 		"net",
 		"os",
+		"path/filepath",
+		"sync",
+		"time",
 		"github.com/Liphium/lutil",
 		"github.com/Liphium/magic/v4",
+		"github.com/Liphium/neoroute/v2",
+		"github.com/Liphium/neoroute/v2/neoschema",
+		"github.com/Unbreathable/serverman-backend/backend/internal/auth",
+		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
 		"github.com/Unbreathable/serverman-backend/backend/internal/services",
 		"github.com/Unbreathable/serverman-backend/backend/routes",
+		"github.com/Unbreathable/serverman-backend/backend/routes/auth",
+		"github.com/Unbreathable/serverman-backend/backend/routes/servers",
+		"github.com/Unbreathable/serverman-backend/backend/routes/servers/filestream",
+		"github.com/Unbreathable/serverman-backend/backend/routes/servers/objects",
+		"github.com/dgraph-io/ristretto/v2",
 		"github.com/labstack/echo/v4",
 		"github.com/labstack/echo/v4/middleware",
+		"gorm.io/driver/postgres",
+		"gorm.io/gorm",
+		"resty.dev/v3",
 	)
 	doSchemaGeneration()
 	svcs := services.Connect()
@@ -83,6 +99,9 @@ func Start() {
 // doSchemaGeneration generates the schema for Neoroute and exits or just does nothing basically.
 func doSchemaGeneration() {
 	pgo.AllowLib(
+		"internal/abi",
+		"sync",
+		"github.com/Liphium/neoroute/v2",
 		"github.com/Liphium/neoroute/v2/neoschema",
 		"github.com/Unbreathable/serverman-backend/backend/routes/servers/filestream",
 	)

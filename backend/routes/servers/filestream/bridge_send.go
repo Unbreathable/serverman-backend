@@ -11,6 +11,8 @@ func SendToBridge(ctx *neoroute.Ctx[Data], req blockbucket.BridgeSendRequest) {
 	pgo.Allow(servers.PermBridgeSend)
 	pgo.AllowLib(
 		"log/slog",
+		"sync",
+		"github.com/Liphium/neoroute/v2",
 		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
 	)
 	data, err := ensureBridgeAdapter(ctx.Session())

@@ -177,7 +177,7 @@ type data struct {
 // cleanupSession tears down any active hosting/bridging session while keeping the server WS open.
 func (d *data) cleanupSession() {
 	pgo.Allow(connector.PermSendBridgeAbort)
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Unbreathable/serverman-backend/helper/bridge")
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Unbreathable/serverman-backend/helper/bridge", "sync")
 	if d.orchestrate != nil {
 		d.orchestrate.Close()
 		d.orchestrate = nil

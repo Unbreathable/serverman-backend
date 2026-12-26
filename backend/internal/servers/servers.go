@@ -121,7 +121,7 @@ func (s *Server) MarkReady(token string) bool {
 // OnConnect registers the provided token and adapter, generating a new token if empty or already taken.
 // Returns the assigned token, whether the server is hosted & ready, and whether a host is still starting up.
 func (s *Server) OnConnect(token string, adapter neoroute.Adapter) (string, bool, bool) {
-	pgo.AllowLib("sync", "github.com/Liphium/neoroute/v2", "github.com/Unbreathable/serverman-backend/backend/util")
+	pgo.AllowLib("crypto/rand", "sync", "github.com/Liphium/neoroute/v2", "github.com/Unbreathable/serverman-backend/backend/util")
 	s.lockMu.Lock()
 	defer s.lockMu.Unlock()
 

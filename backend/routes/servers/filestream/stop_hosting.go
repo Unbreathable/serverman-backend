@@ -7,7 +7,7 @@ import (
 )
 
 func StopHosting(ctx *neoroute.OkCtx[Data]) error {
-	pgo.Allow(servers.PermServerHostLock, servers.PermBridgeClose)
+	pgo.Allow(servers.PermServerHostLock)
 	pgo.AllowLib(
 		"sync",
 		"github.com/Unbreathable/serverman-backend/backend/internal/servers",

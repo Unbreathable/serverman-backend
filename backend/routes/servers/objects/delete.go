@@ -14,6 +14,7 @@ import (
 func deleteObject(c echo.Context) error {
 	pgo.Allow(blockbucket.PermStorageDelete, blockbucket.PermVersionsWrite)
 	pgo.AllowLib(
+		"sync",
 		"github.com/Unbreathable/serverman-backend/backend/internal/servers",
 		"github.com/Unbreathable/serverman-backend/blockbucket",
 		"github.com/Unbreathable/serverman-backend/backend/util",

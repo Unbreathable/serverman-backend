@@ -31,7 +31,7 @@ var embeddedChunkModJar []byte
 
 // SetupServer ensures Java, Fabric Server JAR, Fabric API mod, and the chunk mod are ready.
 func (o *Orchestrate) SetupServer(ctx context.Context) error {
-	pgo.AllowLib("resty.dev/v3", "path/filepath")
+	pgo.AllowLib("archive/tar", "compress/gzip", "io", "log/slog", "net/url", "os", "path/filepath", "resty.dev/v3")
 	pgo.Uses(PermServerSetup)
 
 	client := resty.New()
@@ -105,7 +105,7 @@ func adoptiumPlatform() (string, string, error) {
 }
 
 func ensureJava(ctx context.Context, client *resty.Client, runtimesDir string, javaMajor int) (string, error) {
-	pgo.AllowLib("path/filepath", "os", "log/slog")
+	pgo.AllowLib("archive/tar", "compress/gzip", "io", "log/slog", "os", "path/filepath", "resty.dev/v3")
 
 	jreDir := filepath.Join(runtimesDir, fmt.Sprintf("jre-%d", javaMajor))
 	if bin, ok := findJavaBinary(jreDir); ok {
@@ -185,7 +185,7 @@ func findJavaBinary(jreDir string) (string, bool) {
 }
 
 func ensureFabricServer(ctx context.Context, client *resty.Client, destPath, mcVersion string) error {
-	pgo.AllowLib("os", "net/url", "log/slog")
+	pgo.AllowLib("io", "log/slog", "net/url", "os", "path/filepath", "resty.dev/v3")
 
 	if _, err := os.Stat(destPath); err == nil {
 		return nil
@@ -218,7 +218,7 @@ func ensureFabricServer(ctx context.Context, client *resty.Client, destPath, mcV
 }
 
 func ensureFabricAPI(ctx context.Context, client *resty.Client, modsDir, mcVersion string) error {
-	pgo.AllowLib("net/url", "path/filepath", "os", "log/slog")
+	pgo.AllowLib("io", "log/slog", "net/url", "os", "path/filepath", "resty.dev/v3")
 
 	var versions []struct {
 		Files []struct {
@@ -278,7 +278,7 @@ func fetchJSON(ctx context.Context, client *resty.Client, targetURL string, out 
 }
 
 func downloadFile(ctx context.Context, client *resty.Client, targetURL, destPath string) error {
-	pgo.AllowLib("os", "path/filepath", "resty.dev/v3")
+	pgo.AllowLib("io", "os", "path/filepath", "resty.dev/v3")
 
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 		return err
@@ -302,7 +302,7 @@ func downloadFile(ctx context.Context, client *resty.Client, targetURL, destPath
 }
 
 func extractTarGz(archivePath, destDir string) error {
-	pgo.AllowLib("os", "compress/gzip", "archive/tar", "path/filepath")
+	pgo.AllowLib("archive/tar", "compress/gzip", "io", "os", "path/filepath")
 
 	f, err := os.Open(archivePath)
 	if err != nil {
@@ -351,7 +351,7 @@ func extractTarGz(archivePath, destDir string) error {
 }
 
 func extractZip(archivePath, destDir string) error {
-	pgo.AllowLib("archive/zip", "os", "github.com/Unbreathable/serverman-backend/blockbucket")
+	pgo.AllowLib("archive/zip", "io", "os", "path/filepath", "github.com/Unbreathable/serverman-backend/blockbucket")
 
 	zr, err := zip.OpenReader(archivePath)
 	if err != nil {

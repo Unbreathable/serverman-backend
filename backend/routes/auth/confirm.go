@@ -22,7 +22,7 @@ type ConfirmResponse struct {
 func confirm(a *auth.Auth) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		pgo.Allow(auth.PermAuthChallenge)
-		pgo.AllowLib("github.com/Unbreathable/serverman-backend/backend/internal/auth", "github.com/Unbreathable/serverman-backend/backend/internal/localization")
+		pgo.AllowLib("crypto/rand", "os", "sync/atomic", "time", "github.com/Unbreathable/serverman-backend/backend/internal/auth", "github.com/Unbreathable/serverman-backend/backend/internal/localization", "github.com/Unbreathable/serverman-backend/backend/util", "github.com/dgraph-io/ristretto/v2", "gorm.io/gorm", "resty.dev/v3")
 		var req ConfirmRequest
 		if err := c.Bind(&req); err != nil {
 			return localization.ErrInvalidRequest.Base(err)
