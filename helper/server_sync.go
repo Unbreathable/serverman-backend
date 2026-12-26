@@ -8,6 +8,7 @@ import (
 	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"github.com/Unbreathable/serverman-backend/helper/connector"
 	"github.com/Unbreathable/serverman-backend/helper/orchestrate"
+	"github.com/Unbreathable/serverman-backend/helper/orchestrate/games"
 )
 
 // stateSync initializes a fresh Orchestrate and runs the initial file sync.
@@ -26,7 +27,8 @@ func stateSync(ctx context.Context, d *data, emit func(input)) (ServerState, err
 		blockbucket.PermVersionsRead,
 		blockbucket.PermVersionsWrite,
 	)
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Liphium/neoroute/client/sdk/v2")
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Liphium/neoroute/client/sdk/v2", "github.com/Unbreathable/serverman-backend/helper/orchestrate/games")
+
 	if d.orchestrate != nil {
 		d.orchestrate.Close()
 		d.orchestrate = nil
@@ -41,7 +43,7 @@ func stateSync(ctx context.Context, d *data, emit func(input)) (ServerState, err
 		return StateSync, ctx.Err()
 	}
 
-	orch, err := orchestrate.NewOrchestrate(d.ctx, d.url, d.serverId, d.serverDir, d.token, d.server, func(err error) {
+	orch, err := orchestrate.NewOrchestrate(d.ctx, d.url, d.serverId, d.serverDir, d.rootDir, d.token, d.server, games.Minecraft("26.3"), func(err error) {
 		log.Error("orchestrate exited unexpectedly", "err", err)
 		emit(input{Event: EventOrchestrateFatalError})
 	})

@@ -30,14 +30,14 @@ const (
 var embeddedChunkModJar []byte
 
 // SetupServer ensures Java, Fabric Server JAR, Fabric API mod, and the chunk mod are ready.
-func (o *Orchestrate) SetupServer(ctx context.Context, runtimesDir string) error {
+func (o *Orchestrate) SetupServer(ctx context.Context) error {
 	pgo.AllowLib("resty.dev/v3", "path/filepath")
 	pgo.Uses(PermServerSetup)
 
 	client := resty.New()
 	defer client.Close()
 
-	javaBin, err := ensureJava(ctx, client, runtimesDir, defaultJavaMajor)
+	javaBin, err := ensureJava(ctx, client, o.RuntimesDir(), defaultJavaMajor)
 	if err != nil {
 		return fmt.Errorf("setup java: %w", err)
 	}

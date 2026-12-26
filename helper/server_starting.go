@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"path/filepath"
 
 	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/helper/connector"
@@ -24,7 +23,7 @@ func stateStarting(ctx context.Context, d *data, emit func(input)) (ServerState,
 	pgo.AllowLib("log/slog", "path/filepath", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Liphium/neoroute/client/sdk/v2")
 
 	// Try setting up everything to get the server ready
-	if err := d.orchestrate.SetupServer(ctx, filepath.Join(d.rootDir, "runtimes")); err != nil {
+	if err := d.orchestrate.SetupServer(ctx); err != nil {
 		log.Error("couldn't setup server", "err", err)
 		return StateError, err
 	}

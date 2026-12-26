@@ -27,6 +27,10 @@ type NotificationSyncer struct {
 	uploader *Uploader
 	watcher  *fsnotify.Watcher
 	syncWg   sync.WaitGroup
+	rules    []WatchRule
+
+	fileRules map[string]WatchRule
+	dirRules  []WatchRule
 
 	onError func(error)
 	mu      sync.Mutex
@@ -36,9 +40,20 @@ type NotificationSyncer struct {
 
 // Start implements [Syncer].
 func (n *NotificationSyncer) Start(ctx context.Context, onError func(error)) error {
-	pgo.AllowLib("os", "github.com/fsnotify/fsnotify", "context", "sync")
+	pgo.AllowLib("os", "github.com/fsnotify/fsnotify", "context", "sync", "path/filepath")
 
 	n.onError = onError
+
+	n.fileRules = make(map[string]WatchRule)
+	n.dirRules = nil
+	for _, rule := range n.rules {
+		rule.Path = filepath.ToSlash(filepath.Clean(rule.Path))
+		if rule.Recursive {
+			n.dirRules = append(n.dirRules, rule)
+		} else {
+			n.fileRules[rule.Path] = rule
+		}
+	}
 
 	if err := os.MkdirAll(n.filesDir, 0o755); err != nil {
 		return fmt.Errorf("mkdir filesDir: %w", err)
@@ -115,20 +130,6 @@ func (n *NotificationSyncer) Start(ctx context.Context, onError func(error)) err
 		return fmt.Errorf("watch tree: %w", err)
 	}
 	return nil
-}
-
-func (n *NotificationSyncer) sharedFiles() []string {
-	return nil
-}
-
-func (n *NotificationSyncer) filesToWatch() []string {
-	pgo.AllowLib("path/filepath")
-
-	files := []string{
-		filepath.Join(n.filesDir, "server.properties"),
-	}
-
-	return files
 }
 
 func (n *NotificationSyncer) handleEvent(ctx context.Context, event fsnotify.Event) {
@@ -279,20 +280,65 @@ func (n *NotificationSyncer) Flush(ctx context.Context) error {
 
 // watchTree recursively adds root and all of its subdirectories to e.watcher.
 func (n *NotificationSyncer) watchTree(root string) error {
-	pgo.AllowLib("path/filepath")
+	for _, rule := range n.rules {
+		path := filepath.Join(root, rule.Path)
 
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if rule.Recursive {
+			if err := n.recursiveRule(path, rule); err != nil {
+				return fmt.Errorf("watch rule %q: %w", rule.Path, err)
+			}
+		}
+
+		if err := n.watcher.Add(path); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (n *NotificationSyncer) recursiveRule(baseDir string, wr WatchRule) error {
+	pgo.AllowLib("os", "path/filepath")
+
+	if err := os.MkdirAll(baseDir, 0o755); err != nil {
+		return fmt.Errorf("mkdir %q: %w", wr.Path, err)
+	}
+
+	return filepath.WalkDir(baseDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if !d.IsDir() {
 			return nil
 		}
+		if rel, relErr := filepath.Rel(baseDir, path); relErr == nil && rel != "." && matchesIgnore(rel, wr.Ignore) {
+			return filepath.SkipDir
+		}
 		if err := n.watcher.Add(path); err != nil {
 			return fmt.Errorf("watch %q: %w", path, err)
 		}
 		return nil
 	})
+}
+
+func matchesIgnore(relPath string, patterns []string) bool {
+	pgo.AllowLib("path/filepath")
+
+	rel := filepath.ToSlash(filepath.Clean(relPath))
+	base := filepath.Base(rel)
+	for _, p := range patterns {
+		clean := filepath.ToSlash(filepath.Clean(p))
+		if rel == clean || base == clean {
+			return true
+		}
+		if ok, _ := filepath.Match(clean, rel); ok {
+			return true
+		}
+		if ok, _ := filepath.Match(clean, base); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func shouldIgnoreFile(relPath string) bool {

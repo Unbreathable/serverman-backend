@@ -33,6 +33,7 @@ type Orchestrate struct {
 	url       *url.URL
 	serverId  string
 	serverDir string
+	rootDir   string
 	chunkSock string
 	token     string
 	conn      *connector.FileStreamConnector
@@ -41,6 +42,8 @@ type Orchestrate struct {
 	storage    blockbucket.Storage
 	downloader *Downloader
 	uploader   *Uploader
+
+	profile Profile
 
 	javaBin   string
 	serverJar string
@@ -64,7 +67,7 @@ type Orchestrate struct {
 	closeOnce sync.Once
 }
 
-func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, token string, conn *connector.FileStreamConnector, onError func(error)) (*Orchestrate, error) {
+func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, rootDir, token string, conn *connector.FileStreamConnector, profile Profile, onError func(error)) (*Orchestrate, error) {
 	pgo.Allow(blockbucket.PermStorageClose, blockbucket.PermVersionsClose)
 	pgo.AllowLib("os", "path/filepath", "github.com/Unbreathable/serverman-backend/blockbucket")
 
@@ -98,6 +101,7 @@ func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, 
 		url:        baseURL,
 		serverId:   serverId,
 		serverDir:  serverDir,
+		rootDir:    rootDir,
 		chunkSock:  chunkSock,
 		token:      token,
 		conn:       conn,
@@ -107,6 +111,10 @@ func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, 
 		uploader:   NewUploader(objURL, token, storage, vm, time.Minute),
 		onError:    onError,
 	}, nil
+}
+
+func (o *Orchestrate) RuntimesDir() string {
+	return filepath.Join(o.rootDir, "runtimes")
 }
 
 func (o *Orchestrate) Port() uint {
