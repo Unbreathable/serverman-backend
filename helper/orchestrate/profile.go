@@ -15,8 +15,12 @@ type Profile struct {
 	// Assets are files or archives to download (or write from embedded bytes) during setup.
 	Assets []ProfileAsset
 
-	// Watch specifies which files and directories inside filesDir should be watched and backed up.
+	// Watch specifies which files, glob patterns, and directories inside filesDir should be backed up.
 	Watch []WatchRule
+
+	// Ignore lists directories or file patterns (relative to filesDir) to skip globally.
+	// Supports relative paths, basenames, and filepath.Match glob patterns (e.g. "logs", "*.tmp", "session.lock", "region/*.mca").
+	Ignore []string
 
 	// Launch configures how the game server process is prepared, started, detected as ready, and stopped.
 	Launch LaunchConfig
@@ -60,16 +64,13 @@ type ProfileAsset struct {
 	SymlinkTo string
 }
 
-// WatchRule defines a file or directory (relative to filesDir) that NotificationSyncer should back up.
+// WatchRule defines a file, glob pattern, or directory (relative to filesDir) that NotificationSyncer should back up.
 type WatchRule struct {
-	// Path is relative to filesDir (a single file or a directory).
+	// Path is relative to filesDir (an exact file, a filepath.Match glob pattern, or a directory when Recursive is true).
 	Path string
 
-	// Recursive watches subdirectories when Path is a directory.
+	// Recursive backs up all files under Path when Path is a directory.
 	Recursive bool
-
-	// Ignore lists relative paths or filename globs to exclude under Path.
-	Ignore []string
 }
 
 // StopStrategy defines how Orchestrate gracefully stops the server process.

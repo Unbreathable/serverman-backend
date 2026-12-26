@@ -28,9 +28,11 @@ type NotificationSyncer struct {
 	watcher  *fsnotify.Watcher
 	syncWg   sync.WaitGroup
 	rules    []WatchRule
+	ignores  []string
 
-	fileRules map[string]WatchRule
-	dirRules  []WatchRule
+	fileRules    map[string]struct{}
+	patternRules []string
+	dirRules     []string
 
 	onError func(error)
 	mu      sync.Mutex
@@ -44,14 +46,17 @@ func (n *NotificationSyncer) Start(ctx context.Context, onError func(error)) err
 
 	n.onError = onError
 
-	n.fileRules = make(map[string]WatchRule)
+	n.fileRules = make(map[string]struct{})
+	n.patternRules = nil
 	n.dirRules = nil
 	for _, rule := range n.rules {
-		rule.Path = filepath.ToSlash(filepath.Clean(rule.Path))
+		p := filepath.ToSlash(filepath.Clean(rule.Path))
 		if rule.Recursive {
-			n.dirRules = append(n.dirRules, rule)
+			n.dirRules = append(n.dirRules, p)
+		} else if strings.ContainsAny(p, "*?[") {
+			n.patternRules = append(n.patternRules, p)
 		} else {
-			n.fileRules[rule.Path] = rule
+			n.fileRules[p] = struct{}{}
 		}
 	}
 
@@ -165,7 +170,7 @@ func (n *NotificationSyncer) schedule(ctx context.Context, path string, delay ti
 	pgo.AllowLib("path/filepath", "sync", "time")
 
 	rel, err := filepath.Rel(n.filesDir, path)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") || shouldIgnoreFile(rel) {
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") || !n.shouldSync(rel) {
 		return
 	}
 
@@ -280,38 +285,16 @@ func (n *NotificationSyncer) Flush(ctx context.Context) error {
 
 // watchTree recursively adds root and all of its subdirectories to e.watcher.
 func (n *NotificationSyncer) watchTree(root string) error {
-	for _, rule := range n.rules {
-		path := filepath.Join(root, rule.Path)
+	pgo.AllowLib("path/filepath")
 
-		if rule.Recursive {
-			if err := n.recursiveRule(path, rule); err != nil {
-				return fmt.Errorf("watch rule %q: %w", rule.Path, err)
-			}
-		}
-
-		if err := n.watcher.Add(path); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (n *NotificationSyncer) recursiveRule(baseDir string, wr WatchRule) error {
-	pgo.AllowLib("os", "path/filepath")
-
-	if err := os.MkdirAll(baseDir, 0o755); err != nil {
-		return fmt.Errorf("mkdir %q: %w", wr.Path, err)
-	}
-
-	return filepath.WalkDir(baseDir, func(path string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if !d.IsDir() {
 			return nil
 		}
-		if rel, relErr := filepath.Rel(baseDir, path); relErr == nil && rel != "." && matchesIgnore(rel, wr.Ignore) {
+		if rel, relErr := filepath.Rel(n.filesDir, path); relErr == nil && rel != "." && matchesPaths(rel, n.ignores) {
 			return filepath.SkipDir
 		}
 		if err := n.watcher.Add(path); err != nil {
@@ -321,14 +304,38 @@ func (n *NotificationSyncer) recursiveRule(baseDir string, wr WatchRule) error {
 	})
 }
 
-func matchesIgnore(relPath string, patterns []string) bool {
+// shouldSync reports whether relPath (relative to filesDir) matches a configured WatchRule and is not excluded by globalIgnores or the rule's Ignore list.
+func (n *NotificationSyncer) shouldSync(relPath string) bool {
+	pgo.AllowLib("path/filepath")
+
+	rel := filepath.ToSlash(filepath.Clean(relPath))
+	if matchesPaths(rel, n.ignores) {
+		return false
+	}
+
+	if _, ok := n.fileRules[rel]; ok {
+		return true
+	}
+	if matchesPaths(rel, n.patternRules) {
+		return true
+	}
+	for _, dir := range n.dirRules {
+		if rel == dir || strings.HasPrefix(rel, dir+"/") {
+			return true
+		}
+	}
+
+	return false
+}
+
+func matchesPaths(relPath string, patterns []string) bool {
 	pgo.AllowLib("path/filepath")
 
 	rel := filepath.ToSlash(filepath.Clean(relPath))
 	base := filepath.Base(rel)
 	for _, p := range patterns {
 		clean := filepath.ToSlash(filepath.Clean(p))
-		if rel == clean || base == clean {
+		if rel == clean || base == clean || strings.HasPrefix(rel, clean+"/") {
 			return true
 		}
 		if ok, _ := filepath.Match(clean, rel); ok {
@@ -337,23 +344,6 @@ func matchesIgnore(relPath string, patterns []string) bool {
 		if ok, _ := filepath.Match(clean, base); ok {
 			return true
 		}
-	}
-	return false
-}
-
-func shouldIgnoreFile(relPath string) bool {
-	pgo.AllowLib("path/filepath")
-
-	slash := filepath.ToSlash(relPath)
-	base := filepath.Base(slash)
-	if base == "session.lock" || strings.HasSuffix(base, ".tmp") {
-		return true
-	}
-	if (strings.HasSuffix(base, ".mca") || strings.HasSuffix(base, ".mcc")) && filepath.Base(filepath.Dir(slash)) == "region" {
-		return true
-	}
-	if slash == "logs" || strings.HasPrefix(slash, "logs/") {
-		return true
 	}
 	return false
 }
