@@ -62,6 +62,14 @@ type ProfileAsset struct {
 
 	// SymlinkTo optionally links this shared asset into filesDir at the given relative path.
 	SymlinkTo string
+
+	// OS optionally restricts this asset to specific GOOS values (e.g. "windows", "darwin", "linux").
+	// Empty/nil matches all operating systems.
+	OS []string
+
+	// Arch optionally restricts this asset to specific GOARCH values (e.g. "amd64", "arm64").
+	// Empty/nil matches all architectures.
+	Arch []string
 }
 
 // WatchRule defines a file, glob pattern, or directory (relative to filesDir) that NotificationSyncer should back up.

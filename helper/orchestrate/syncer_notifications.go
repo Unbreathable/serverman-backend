@@ -316,8 +316,10 @@ func (n *NotificationSyncer) shouldSync(relPath string) bool {
 	if _, ok := n.fileRules[rel]; ok {
 		return true
 	}
-	if matchesPaths(rel, n.patternRules) {
-		return true
+	for _, p := range n.patternRules {
+		if ok, _ := filepath.Match(p, rel); ok {
+			return true
+		}
 	}
 	for _, dir := range n.dirRules {
 		if rel == dir || strings.HasPrefix(rel, dir+"/") {

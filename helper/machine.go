@@ -35,7 +35,6 @@ const (
 	// During actual server creation
 	StateSync           ServerState = "sync"
 	StateStarting       ServerState = "starting"
-	StateEula           ServerState = "eula"
 	StateStarted        ServerState = "started"
 	StateConnectionLost ServerState = "connection_lost"
 	StateStopping       ServerState = "stopping"
@@ -48,7 +47,7 @@ const (
 
 func (s ServerState) IsServerState() bool {
 	switch s {
-	case StateSync, StateStarting, StateEula, StateStarted, StateConnectionLost:
+	case StateSync, StateStarting, StateStarted, StateConnectionLost:
 		return true
 	default:
 		return false
@@ -68,11 +67,10 @@ func (s ServerState) IsBridgeState() bool {
 type Action string
 
 const (
-	ActionJoin   Action = "join"
-	ActionAccept Action = "accept"
-	ActionHost   Action = "host"
-	ActionStop   Action = "stop"
-	ActionRetry  Action = "retry"
+	ActionJoin  Action = "join"
+	ActionHost  Action = "host"
+	ActionStop  Action = "stop"
+	ActionRetry Action = "retry"
 )
 
 // Events that are emitted inside of the application
@@ -177,7 +175,8 @@ type data struct {
 // cleanupSession tears down any active hosting/bridging session while keeping the server WS open.
 func (d *data) cleanupSession() {
 	pgo.Allow(connector.PermSendBridgeAbort)
-	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Unbreathable/serverman-backend/helper/bridge", "sync")
+	pgo.AllowLib("github.com/Unbreathable/serverman-backend/helper/orchestrate", "sync", "github.com/Unbreathable/serverman-backend/helper/bridge")
+
 	if d.orchestrate != nil {
 		d.orchestrate.Close()
 		d.orchestrate = nil
@@ -275,12 +274,6 @@ func CreateMachine(ctx context.Context, url *url.URL, serverId, rootDir, serverD
 		)).
 		State(StateStopping, stateStopping, transitions(StateStopping,
 			when(EventOrchestrateFatalError).to(StateError),
-			when(ActionStop).to(StateExiting),
-		)).
-		State(StateEula, stateEula, transitions(StateEula,
-			when(ActionAccept).to(StateStarting),
-			when(EventConnectionLost, EventOrchestrateFatalError).to(StateError),
-			when(EventExpired).to(StateAvailable),
 			when(ActionStop).to(StateExiting),
 		)).
 

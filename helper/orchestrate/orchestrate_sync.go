@@ -16,7 +16,7 @@ import (
 // materializes the files/ directory, and starts background syncers.
 func (o *Orchestrate) Sync(ctx context.Context) error {
 	pgo.Allow(blockbucket.PermStorageDelete, blockbucket.PermStorageRead, blockbucket.PermStorageWrite, blockbucket.PermVersionsRead, blockbucket.PermVersionsWrite, PermDownload, connector.PermSendVersionsAll, connector.PermSendVersionsSince)
-	pgo.AllowLib("context", "net", "os", "path/filepath", "sync", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/fsnotify/fsnotify")
+	pgo.AllowLib("sync", "github.com/Unbreathable/serverman-backend/blockbucket")
 	pgo.Uses(PermServerSync)
 
 	// Drop any unconfirmed pending blobs left over from a previous crash.
@@ -104,30 +104,7 @@ func (o *Orchestrate) Sync(ctx context.Context) error {
 		return err
 	}
 
-	// 5. Materialize files/ directory
-	filesFolder := o.filesDir()
-	if err := os.RemoveAll(filesFolder); err != nil {
-		return fmt.Errorf("remove files folder: %w", err)
-	}
-	objects, err := o.vm.GetObjects()
-	if err != nil {
-		return fmt.Errorf("get objects: %w", err)
-	}
-	for _, obj := range objects {
-		if !obj.IsRealFile() {
-			continue
-		}
-		path, err := obj.FilePath(filesFolder)
-		if err != nil {
-			return fmt.Errorf("get file path for object %s: %w", obj.ObjectId, err)
-		}
-		if err := writeObjectToDisk(o.storage, obj.BlobKey(), path); err != nil {
-			return fmt.Errorf("write blob %s: %w", obj.BlobKey(), err)
-		}
-	}
-
-	// 6. Start background syncers
-	return o.initSyncers()
+	return nil
 }
 
 func (o *Orchestrate) fetchVersions() ([]blockbucket.Version, error) {
@@ -197,17 +174,21 @@ func (o *Orchestrate) initSyncers() error {
 
 	o.syncers = []Syncer{
 		&NotificationSyncer{
+			rules:    o.profile.Watch,
+			ignores:  o.profile.Ignore,
 			filesDir: o.filesDir(),
 			uploader: o.uploader,
 		},
-		&ChunkSyncer{
+	}
+	if o.profile.EnableChunkSyncer {
+		o.syncers = append(o.syncers, &ChunkSyncer{
 			serverDir:  o.serverDir,
 			sockPath:   o.chunkSockPath(),
 			vm:         o.vm,
 			storage:    o.storage,
 			downloader: o.downloader,
 			uploader:   o.uploader,
-		},
+		})
 	}
 	o.syncCtx, o.syncCancel = context.WithCancel(o.ctx)
 

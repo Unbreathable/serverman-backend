@@ -15,7 +15,6 @@ func stateStarting(ctx context.Context, d *data, emit func(input)) (ServerState,
 		connector.PermOnBridgeAborted,
 		connector.PermOnBridgePacket,
 		orchestrate.PermServerSetup,
-		orchestrate.PermEULAAccept,
 		orchestrate.PermServerStart,
 	)
 	pgo.AllowLib("archive/tar", "compress/gzip", "io", "log/slog", "net/url", "os", "path/filepath", "resty.dev/v3", "sync", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Liphium/neoroute/client/sdk/v2")
@@ -26,11 +25,7 @@ func stateStarting(ctx context.Context, d *data, emit func(input)) (ServerState,
 		return StateError, err
 	}
 
-	// Start the server and accept EULA
-	if err := d.orchestrate.AcceptEULA(); err != nil {
-		log.Error("couldn't accept EULA", "err", err)
-		return StateError, err
-	}
+	// Start the server
 	if err := d.orchestrate.StartServer(ctx, func(err error) {
 		emit(input{Event: EventServerExited})
 	}); err != nil {

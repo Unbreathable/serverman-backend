@@ -47,8 +47,5 @@ func stateSync(ctx context.Context, d *data, emit func(input)) (ServerState, err
 	if err := d.orchestrate.Sync(ctx); err != nil {
 		return StateError, err
 	}
-	if !d.orchestrate.IsEULAAccepted() {
-		return StateEula, nil
-	}
 	return StateStarting, nil
 }

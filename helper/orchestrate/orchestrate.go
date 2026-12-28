@@ -19,7 +19,6 @@ import (
 
 var (
 	PermServerSetup           = pgo.Perm()
-	PermEULAAccept            = pgo.Perm()
 	PermServerStart           = pgo.Perm()
 	PermServerStop            = pgo.Perm()
 	PermServerSync            = pgo.Perm()
@@ -43,7 +42,8 @@ type Orchestrate struct {
 	downloader *Downloader
 	uploader   *Uploader
 
-	profile Profile
+	profile     Profile
+	isAssetPath map[string]bool
 
 	javaBin   string
 	serverJar string
@@ -97,24 +97,35 @@ func NewOrchestrate(ctx context.Context, baseURL *url.URL, serverId, serverDir, 
 
 	objURL := objectsBaseUrl(baseURL, serverId)
 	return &Orchestrate{
-		ctx:        ctx,
-		url:        baseURL,
-		serverId:   serverId,
-		serverDir:  serverDir,
-		rootDir:    rootDir,
-		chunkSock:  chunkSock,
-		token:      token,
-		conn:       conn,
-		vm:         vm,
-		storage:    storage,
-		downloader: NewDownloader(objURL, token, storage),
-		uploader:   NewUploader(objURL, token, storage, vm, time.Minute),
-		onError:    onError,
+		ctx:         ctx,
+		url:         baseURL,
+		serverId:    serverId,
+		serverDir:   serverDir,
+		rootDir:     rootDir,
+		chunkSock:   chunkSock,
+		token:       token,
+		conn:        conn,
+		vm:          vm,
+		storage:     storage,
+		downloader:  NewDownloader(objURL, token, storage),
+		uploader:    NewUploader(objURL, token, storage, vm, time.Minute),
+		isAssetPath: map[string]bool{},
+		onError:     onError,
 	}, nil
 }
 
 func (o *Orchestrate) RuntimesDir() string {
 	return filepath.Join(o.rootDir, "runtimes")
+}
+
+func (o *Orchestrate) IsAssetPath(path string) bool {
+	pgo.AllowLib("path/filepath")
+
+	rel, err := filepath.Rel(o.filesDir(), path)
+	if err != nil {
+		return false
+	}
+	return o.isAssetPath[filepath.ToSlash(filepath.Clean(rel))]
 }
 
 func (o *Orchestrate) Port() uint {

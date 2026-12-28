@@ -5,266 +5,263 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/Liphium/pgo"
+	"github.com/Unbreathable/serverman-backend/blockbucket"
 	"resty.dev/v3"
 )
 
 const (
-	defaultJavaMajor = 25
-	defaultMCVersion = "26.3"
-	chunkModJarName  = "serverman-chunks.jar"
+	versionFileVersion = 1
 )
 
-//go:embed serverman-chunks.jar
-var embeddedChunkModJar []byte
+type versionFile struct {
+	Version int `json:"version"`
+
+	// Dest path (in runtimes) -> Last used URL
+	VersionMap map[string]string `json:"map"`
+}
 
 // SetupServer ensures Java, Fabric Server JAR, Fabric API mod, and the chunk mod are ready.
 func (o *Orchestrate) SetupServer(ctx context.Context) error {
-	pgo.AllowLib("archive/tar", "compress/gzip", "io", "log/slog", "net/url", "os", "path/filepath", "resty.dev/v3")
+	pgo.Allow(PermUploadDelete) // For deleting any files that are now assets
+	pgo.Allow(blockbucket.PermStorageRead, blockbucket.PermVersionsRead)
+	pgo.AllowLib("archive/tar", "archive/zip", "compress/gzip", "context", "io", "log/slog", "net", "os", "path/filepath", "sync", "github.com/Unbreathable/serverman-backend/blockbucket", "github.com/fsnotify/fsnotify", "resty.dev/v3", "github.com/Unbreathable/serverman-backend/helper/util", "golang.org/x/sync/semaphore")
 	pgo.Uses(PermServerSetup)
 
 	client := resty.New()
 	defer client.Close()
 
-	javaBin, err := ensureJava(ctx, client, o.RuntimesDir(), defaultJavaMajor)
-	if err != nil {
-		return fmt.Errorf("setup java: %w", err)
+	// Read versions file
+	versionsPath := filepath.Join(o.RuntimesDir(), "versions.json")
+	bytes, err := os.ReadFile(versionsPath)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read versions: %w", err)
 	}
-
-	filesDir := o.filesDir()
-	serverJar := filepath.Join(filesDir, "fabric-server-launch.jar")
-	if err := ensureFabricServer(ctx, client, serverJar, defaultMCVersion); err != nil {
-		return fmt.Errorf("setup fabric server: %w", err)
-	}
-
-	if err := ensureFabricAPI(ctx, client, filepath.Join(filesDir, "mods"), defaultMCVersion); err != nil {
-		return fmt.Errorf("setup fabric api: %w", err)
-	}
-
-	if err := ensureChunkMod(filepath.Join(filesDir, "mods")); err != nil {
-		return fmt.Errorf("setup chunk mod: %w", err)
-	}
-
-	o.javaBin = javaBin
-	o.serverJar = serverJar
-	return nil
-}
-
-// IsEULAAccepted reports whether eula.txt in the server's files directory contains "eula=true".
-func (o *Orchestrate) IsEULAAccepted() bool {
-	pgo.AllowLib("os", "path/filepath")
-
-	raw, err := os.ReadFile(filepath.Join(o.filesDir(), "eula.txt"))
-	if err != nil {
-		return false
-	}
-	for line := range strings.SplitSeq(string(raw), "\n") {
-		if strings.EqualFold(strings.TrimSpace(line), "eula=true") {
-			return true
+	var versions versionFile
+	if err == nil {
+		if err := json.Unmarshal(bytes, &versions); err != nil {
+			return fmt.Errorf("parse versions: %w", err)
+		}
+		if versions.VersionMap == nil {
+			versions.VersionMap = make(map[string]string)
+		}
+	} else {
+		versions = versionFile{
+			Version:    versionFileVersion,
+			VersionMap: make(map[string]string),
 		}
 	}
-	return false
-}
-
-// AcceptEULA writes "eula=true" to eula.txt in the server's files directory.
-func (o *Orchestrate) AcceptEULA() error {
-	pgo.AllowLib("os", "path/filepath")
-	pgo.Uses(PermEULAAccept)
-
-	filesDir := o.filesDir()
-	if err := os.MkdirAll(filesDir, 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(filesDir, "eula.txt"), []byte("eula=true\n"), 0o644)
-}
-
-func adoptiumPlatform() (string, string, error) {
-	osMap := map[string]string{"linux": "linux", "darwin": "mac", "windows": "windows"}
-	archMap := map[string]string{"amd64": "x64", "arm64": "aarch64"}
-
-	osName, ok := osMap[runtime.GOOS]
-	if !ok {
-		return "", "", fmt.Errorf("unsupported OS %q", runtime.GOOS)
-	}
-	archName, ok := archMap[runtime.GOARCH]
-	if !ok {
-		return "", "", fmt.Errorf("unsupported arch %q", runtime.GOARCH)
-	}
-	return osName, archName, nil
-}
-
-func ensureJava(ctx context.Context, client *resty.Client, runtimesDir string, javaMajor int) (string, error) {
-	pgo.AllowLib("archive/tar", "compress/gzip", "io", "log/slog", "os", "path/filepath", "resty.dev/v3")
-
-	jreDir := filepath.Join(runtimesDir, fmt.Sprintf("jre-%d", javaMajor))
-	if bin, ok := findJavaBinary(jreDir); ok {
-		return bin, nil
+	if versions.Version != versionFileVersion {
+		return fmt.Errorf("unsupported versions file version %d", versions.Version)
 	}
 
-	osName, archName, err := adoptiumPlatform()
-	if err != nil {
-		return "", err
+	// Materialize files/ directory before placing profile assets so assets/symlinks aren't wiped.
+	filesFolder := o.filesDir()
+	if err := os.RemoveAll(filesFolder); err != nil {
+		return fmt.Errorf("remove files folder: %w", err)
 	}
 
-	downloadURL := fmt.Sprintf(
-		"https://api.adoptium.net/v3/binary/latest/%d/ga/%s/%s/jre/hotspot/normal/eclipse",
-		javaMajor, osName, archName,
-	)
-
-	tmpArchive := filepath.Join(runtimesDir, fmt.Sprintf("jre-%d.archive.tmp", javaMajor))
-	defer os.Remove(tmpArchive)
-
-	log.Info("downloading java runtime", "version", javaMajor, "os", osName, "arch", archName)
-	if err := downloadFile(ctx, client, downloadURL, tmpArchive); err != nil {
-		return "", err
-	}
-
-	tmpDir := jreDir + ".tmp"
-	_ = os.RemoveAll(tmpDir)
-	if runtime.GOOS == "windows" {
-		err = extractZip(tmpArchive, tmpDir)
-	} else {
-		err = extractTarGz(tmpArchive, tmpDir)
-	}
-	if err != nil {
-		_ = os.RemoveAll(tmpDir)
-		return "", fmt.Errorf("extract jre: %w", err)
-	}
-
-	if _, ok := findJavaBinary(tmpDir); !ok {
-		_ = os.RemoveAll(tmpDir)
-		return "", fmt.Errorf("java binary not found in %s", tmpDir)
-	}
-	_ = os.RemoveAll(jreDir)
-	if err := os.Rename(tmpDir, jreDir); err != nil {
-		_ = os.RemoveAll(tmpDir)
-		return "", fmt.Errorf("install jre: %w", err)
-	}
-
-	bin, ok := findJavaBinary(jreDir)
-	if !ok {
-		return "", fmt.Errorf("java binary not found in %s", jreDir)
-	}
-	return bin, nil
-}
-
-func findJavaBinary(jreDir string) (string, bool) {
-	pgo.AllowLib("os", "path/filepath")
-
-	binName := "java"
-	if runtime.GOOS == "windows" {
-		binName = "java.exe"
-	}
-	entries, err := os.ReadDir(jreDir)
-	if err != nil {
-		return "", false
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
+	// Download all of the assets
+	for _, asset := range o.profile.Assets {
+		// OS + architecture filters
+		if asset.OS != nil && !slices.Contains(asset.OS, runtime.GOOS) {
 			continue
 		}
-		for _, sub := range [][]string{{"bin", binName}, {"Contents", "Home", "bin", binName}} {
-			p := filepath.Join(append([]string{jreDir, e.Name()}, sub...)...)
-			if info, err := os.Stat(p); err == nil && !info.IsDir() {
-				return p, true
+		if asset.Arch != nil && !slices.Contains(asset.Arch, runtime.GOARCH) {
+			continue
+		}
+
+		if !asset.Shared {
+			o.isAssetPath[filepath.ToSlash(filepath.Clean(asset.Dest))] = true
+		} else if asset.SymlinkTo != "" {
+			o.isAssetPath[filepath.ToSlash(filepath.Clean(asset.SymlinkTo))] = true
+		}
+
+		if asset.Shared {
+			if err := o.handleSharedAsset(ctx, client, &versions, asset); err != nil {
+				return fmt.Errorf("shared asset %q: %w", asset.Name, err)
+			}
+		} else {
+			if err := o.handleRegularAsset(ctx, client, asset); err != nil {
+				return fmt.Errorf("asset %q: %w", asset.Name, err)
 			}
 		}
 	}
-	return "", false
-}
 
-func ensureFabricServer(ctx context.Context, client *resty.Client, destPath, mcVersion string) error {
-	pgo.AllowLib("io", "log/slog", "net/url", "os", "path/filepath", "resty.dev/v3")
-
-	if _, err := os.Stat(destPath); err == nil {
-		return nil
+	if err := os.MkdirAll(o.RuntimesDir(), 0o755); err != nil {
+		return fmt.Errorf("mkdir runtimes: %w", err)
+	}
+	encodedVersions, err := json.MarshalIndent(versions, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode versions: %w", err)
+	}
+	if err := os.WriteFile(versionsPath, encodedVersions, 0o644); err != nil {
+		return fmt.Errorf("write versions: %w", err)
 	}
 
-	var loaders []struct {
-		Loader struct{ Version string } `json:"loader"`
+	// Actually put all of the objects on disk
+	objects, err := o.vm.GetObjects()
+	if err != nil {
+		return fmt.Errorf("get objects: %w", err)
 	}
-	if err := fetchJSON(ctx, client, "https://meta.fabricmc.net/v2/versions/loader/"+url.PathEscape(mcVersion), &loaders); err != nil {
-		return err
-	}
-	if len(loaders) == 0 {
-		return fmt.Errorf("no fabric loader for MC %s", mcVersion)
-	}
+	for _, obj := range objects {
+		if !obj.IsRealFile() {
+			continue
+		}
+		path, err := obj.FilePath(filesFolder)
+		if err != nil {
+			return fmt.Errorf("get file path for object %s: %w", obj.ObjectId, err)
+		}
 
-	var installers []struct{ Version string }
-	if err := fetchJSON(ctx, client, "https://meta.fabricmc.net/v2/versions/installer", &installers); err != nil {
-		return err
-	}
-	if len(installers) == 0 {
-		return fmt.Errorf("no fabric installer found")
-	}
+		// Delete if it is now an asset
+		if o.IsAssetPath(path) {
+			if err := o.uploader.Delete(obj.ObjectId); err != nil {
+				return fmt.Errorf("delete object %s: %w", obj.ObjectId, err)
+			}
+			continue
+		}
 
-	jarURL := fmt.Sprintf(
-		"https://meta.fabricmc.net/v2/versions/loader/%s/%s/%s/server/jar",
-		url.PathEscape(mcVersion), url.PathEscape(loaders[0].Loader.Version), url.PathEscape(installers[0].Version),
-	)
-	log.Info("downloading fabric server", "mc", mcVersion, "loader", loaders[0].Loader.Version)
-	return downloadFile(ctx, client, jarURL, destPath)
-}
-
-func ensureFabricAPI(ctx context.Context, client *resty.Client, modsDir, mcVersion string) error {
-	pgo.AllowLib("io", "log/slog", "net/url", "os", "path/filepath", "resty.dev/v3")
-
-	var versions []struct {
-		Files []struct {
-			URL      string `json:"url"`
-			Filename string `json:"filename"`
-			Primary  bool   `json:"primary"`
-		} `json:"files"`
-	}
-
-	apiURL := fmt.Sprintf(
-		`https://api.modrinth.com/v2/project/fabric-api/version?loaders=%s&game_versions=%s`,
-		url.QueryEscape(`["fabric"]`),
-		url.QueryEscape(fmt.Sprintf(`[%q]`, mcVersion)),
-	)
-	if err := fetchJSON(ctx, client, apiURL, &versions); err != nil {
-		return err
-	}
-	if len(versions) == 0 || len(versions[0].Files) == 0 {
-		return fmt.Errorf("no fabric-api release for MC %s", mcVersion)
-	}
-
-	file := versions[0].Files[0]
-	for _, f := range versions[0].Files {
-		if f.Primary {
-			file = f
-			break
+		if err := writeObjectToDisk(o.storage, obj.BlobKey(), path); err != nil {
+			return fmt.Errorf("write blob %s: %w", obj.BlobKey(), err)
 		}
 	}
 
-	filename := filepath.Base(file.Filename)
-	destPath := filepath.Join(modsDir, filename)
-	if _, err := os.Stat(destPath); err == nil {
-		return nil
+	// Start background syncers
+	return o.initSyncers()
+}
+
+func (o *Orchestrate) handleSharedAsset(ctx context.Context, client *resty.Client, versions *versionFile, asset ProfileAsset) error {
+	pgo.AllowLib("archive/tar", "archive/zip", "compress/gzip", "io", "log/slog", "os", "path/filepath", "github.com/Unbreathable/serverman-backend/blockbucket", "resty.dev/v3")
+
+	destPath := filepath.Join(o.RuntimesDir(), asset.Dest)
+	destKey := filepath.ToSlash(filepath.Clean(asset.Dest))
+
+	if len(asset.Embedded) > 0 {
+		if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(destPath, asset.Embedded, 0o644); err != nil {
+			return err
+		}
+	} else {
+		downloadURL := asset.URL
+		if asset.ResolveURL != nil {
+			resolved, err := asset.ResolveURL(ctx, client)
+			if err != nil {
+				// Fall back to cached copy if offline / API error and asset already exists.
+				if _, statErr := os.Stat(destPath); statErr == nil {
+					log.Warn("resolve asset url failed, using cached copy", "asset", asset.Name, "err", err)
+					downloadURL = ""
+				} else {
+					return fmt.Errorf("resolve url: %w", err)
+				}
+			} else {
+				downloadURL = resolved
+			}
+		}
+
+		if downloadURL != "" {
+			_, statErr := os.Stat(destPath)
+			if statErr != nil || versions.VersionMap[destKey] != downloadURL {
+				log.Info("downloading shared asset", "asset", asset.Name, "dest", destKey)
+				if err := downloadAndExtractAsset(ctx, client, downloadURL, destPath, asset.Archive); err != nil {
+					return err
+				}
+				versions.VersionMap[destKey] = downloadURL
+			}
+		}
 	}
-	log.Info("downloading fabric-api", "mc", mcVersion, "file", filename)
-	return downloadFile(ctx, client, file.URL, destPath)
+
+	if asset.SymlinkTo != "" {
+		linkPath := filepath.Join(o.filesDir(), asset.SymlinkTo)
+		if err := os.MkdirAll(filepath.Dir(linkPath), 0o755); err != nil {
+			return err
+		}
+		_ = os.RemoveAll(linkPath)
+		if err := os.Symlink(destPath, linkPath); err != nil {
+			return fmt.Errorf("symlink %q -> %q: %w", linkPath, destPath, err)
+		}
+	}
+
+	return nil
 }
 
-func ensureChunkMod(modsDir string) error {
-	pgo.AllowLib("path/filepath", "os")
+func (o *Orchestrate) handleRegularAsset(ctx context.Context, client *resty.Client, asset ProfileAsset) error {
+	pgo.AllowLib("archive/tar", "archive/zip", "compress/gzip", "io", "os", "path/filepath", "github.com/Unbreathable/serverman-backend/blockbucket", "resty.dev/v3")
 
-	destPath := filepath.Join(modsDir, chunkModJarName)
-	return os.WriteFile(destPath, embeddedChunkModJar, 0o644)
+	destPath := filepath.Join(o.filesDir(), asset.Dest)
+
+	if len(asset.Embedded) > 0 {
+		if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(destPath, asset.Embedded, 0o644)
+	}
+
+	downloadURL := asset.URL
+	if asset.ResolveURL != nil {
+		resolved, err := asset.ResolveURL(ctx, client)
+		if err != nil {
+			return fmt.Errorf("resolve url: %w", err)
+		}
+		downloadURL = resolved
+	}
+	if downloadURL == "" {
+		return fmt.Errorf("no source configured for asset %q", asset.Name)
+	}
+
+	return downloadAndExtractAsset(ctx, client, downloadURL, destPath, asset.Archive)
 }
 
-func fetchJSON(ctx context.Context, client *resty.Client, targetURL string, out any) error {
+func downloadAndExtractAsset(ctx context.Context, client *resty.Client, downloadURL, destPath string, archive AssetArchive) error {
+	pgo.AllowLib("archive/tar", "archive/zip", "compress/gzip", "io", "os", "path/filepath", "github.com/Unbreathable/serverman-backend/blockbucket", "resty.dev/v3")
+
+	if archive == ArchiveNone {
+		return downloadFile(ctx, client, downloadURL, destPath)
+	}
+
+	tmpArchive := destPath + ".archive.tmp"
+	defer os.Remove(tmpArchive)
+	if err := downloadFile(ctx, client, downloadURL, tmpArchive); err != nil {
+		return err
+	}
+
+	tmpDir := destPath + ".tmp"
+	_ = os.RemoveAll(tmpDir)
+
+	var err error
+	switch archive {
+	case ArchiveZip:
+		err = extractZip(tmpArchive, tmpDir)
+	case ArchiveTarGz:
+		err = extractTarGz(tmpArchive, tmpDir)
+	default:
+		return fmt.Errorf("unsupported archive format %q", archive)
+	}
+	if err != nil {
+		_ = os.RemoveAll(tmpDir)
+		return fmt.Errorf("extract %s: %w", archive, err)
+	}
+
+	_ = os.RemoveAll(destPath)
+	if err := os.Rename(tmpDir, destPath); err != nil {
+		_ = os.RemoveAll(tmpDir)
+		return fmt.Errorf("install extracted asset: %w", err)
+	}
+	return nil
+}
+
+func FetchJSON(ctx context.Context, client *resty.Client, targetURL string, out any) error {
 	pgo.AllowLib("resty.dev/v3")
 
 	resp, err := client.R().SetContext(ctx).SetHeader("User-Agent", "serverman-helper/1.0").Get(targetURL)
