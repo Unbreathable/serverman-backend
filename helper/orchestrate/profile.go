@@ -95,7 +95,6 @@ type LaunchContext struct {
 	RuntimesDir string
 	ChunkSock   string
 	Port        uint
-	DevMode     bool
 }
 
 // LaunchConfig describes how to prepare, start, detect readiness, and stop the server process.

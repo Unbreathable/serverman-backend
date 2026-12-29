@@ -14,23 +14,20 @@ import (
 
 	"github.com/Liphium/lutil"
 	"github.com/Liphium/pgo"
-	"github.com/Unbreathable/serverman-backend/helper/util"
 )
 
-var mcLog = lutil.NewLogger("minecraft")
+var serverLog = lutil.NewLogger("server")
 
-const serverStopTimeout = 20 * time.Second
-
-// StartServer launches the Minecraft Fabric server and blocks until it logs "Done ("
-// (ready for players), exits early with an error, or ctx is canceled.
+// StartServer launches the game server using o.profile.Launch and blocks until it is ready,
+// exits early with an error, or ctx is canceled.
 // If the server exits after becoming ready, onExit is called (if non-nil).
 func (o *Orchestrate) StartServer(ctx context.Context, onExit func(error)) error {
-	pgo.Allow(PermServerPropertiesWrite, PermServerStop)
+	pgo.Allow(PermServerStop)
 	pgo.AllowLib("io", "log/slog", "net", "os", "os/exec", "path/filepath", "sync", "time")
 	pgo.Uses(PermServerStart)
 
-	if o.javaBin == "" || o.serverJar == "" {
-		return errors.New("server not set up: call SetupServer first")
+	if o.profile.Launch.BuildCommand == nil {
+		return errors.New("profile does not have BuildCommand set")
 	}
 
 	o.procMu.Lock()
@@ -49,28 +46,28 @@ func (o *Orchestrate) StartServer(ctx context.Context, onExit func(error)) error
 	srv.Close()
 	o.port = uint(port)
 
-	// Edit server properties to have proper values
-	if err := o.EditServerProperties(map[string]string{
-		"server-port": fmt.Sprintf("%d", port),
-		"white-list":  "false",
-	}); err != nil {
-		o.procMu.Unlock()
-		return fmt.Errorf("edit server properties: %w", err)
+	lc := LaunchContext{
+		FilesDir:    o.filesDir(),
+		RuntimesDir: o.RuntimesDir(),
+		ChunkSock:   o.chunkSockPath(),
+		Port:        o.port,
 	}
-
-	// In dev mode: offline mode false
-	if util.DevMode {
-		if err := o.EditServerProperties(map[string]string{
-			"online-mode": "false",
-		}); err != nil {
+	if o.profile.Launch.PreStart != nil {
+		if err := o.profile.Launch.PreStart(ctx, lc); err != nil {
 			o.procMu.Unlock()
-			return fmt.Errorf("edit server properties: %w", err)
+			return fmt.Errorf("pre-start: %w", err)
 		}
 	}
 
-	cmd := exec.Command(o.javaBin, "-Xms1G", "-Xmx4G", "-jar", o.serverJar, "nogui")
+	bin, args, env, err := o.profile.Launch.BuildCommand(lc)
+	if err != nil {
+		o.procMu.Unlock()
+		return fmt.Errorf("build command: %w", err)
+	}
+
+	cmd := exec.Command(bin, args...)
 	cmd.Dir = o.filesDir()
-	cmd.Env = append(os.Environ(), "SERVERMAN_CHUNK_SOCK="+o.chunkSockPath())
+	cmd.Env = append(os.Environ(), env...)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -89,7 +86,7 @@ func (o *Orchestrate) StartServer(ctx context.Context, onExit func(error)) error
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
 		o.procMu.Unlock()
-		return fmt.Errorf("start java: %w", err)
+		return fmt.Errorf("start server: %w", err)
 	}
 
 	done := make(chan error, 1)
@@ -105,11 +102,14 @@ func (o *Orchestrate) StartServer(ctx context.Context, onExit func(error)) error
 		readyClosed := false
 		for scanner.Scan() {
 			line := scanner.Text()
-			mcLog.Info(line)
-			if !readyClosed && strings.Contains(line, "Done (") {
+			serverLog.Info(line)
+			if !readyClosed && strings.Contains(line, o.profile.Launch.ReadyLine) {
 				close(ready)
 				readyClosed = true
 			}
+		}
+		if err := scanner.Err(); err != nil {
+			serverLog.Warn("stdout scanner error", "err", err)
 		}
 		_, _ = io.Copy(io.Discard, stdout)
 		waitErr := cmd.Wait()
@@ -133,17 +133,17 @@ func (o *Orchestrate) StartServer(ctx context.Context, onExit func(error)) error
 		return nil
 	case err := <-done:
 		if err != nil {
-			return fmt.Errorf("minecraft server exited before ready: %w", err)
+			return fmt.Errorf("server exited before ready: %w", err)
 		}
-		return errors.New("minecraft server exited before ready")
+		return errors.New("server exited before ready")
 	case <-ctx.Done():
 		_ = o.StopServer()
 		return ctx.Err()
 	}
 }
 
-// StopServer gracefully stops the running Minecraft server by sending "stop\n" to stdin,
-// waiting up to serverStopTimeout before falling back to Kill().
+// StopServer gracefully stops the running server using o.profile.Launch's stop strategy,
+// falling back to Kill() after StopTimeout.
 func (o *Orchestrate) StopServer() error {
 	pgo.AllowLib("sync", "io", "time", "log/slog", "os")
 	pgo.Uses(PermServerStop)
@@ -158,19 +158,30 @@ func (o *Orchestrate) StopServer() error {
 		return nil
 	}
 
-	if stdin != nil {
-		_, _ = io.WriteString(stdin, "stop\n")
-		_ = stdin.Close()
+	switch o.profile.Launch.StopStrategy {
+	case StopStdin:
+		if stdin != nil {
+			_, _ = io.WriteString(stdin, o.profile.Launch.StopCommand)
+			_ = stdin.Close()
+		}
+	case StopInterrupt:
+		if cmd.Process != nil {
+			if err := cmd.Process.Signal(os.Interrupt); err != nil {
+				return fmt.Errorf("send interrupt: %w", err)
+			}
+		}
+	default:
+		return fmt.Errorf("unknown stop strategy: %v", o.profile.Launch.StopStrategy)
 	}
 
-	timer := time.NewTimer(serverStopTimeout)
+	timer := time.NewTimer(o.profile.Launch.StopTimeout)
 	defer timer.Stop()
 
 	select {
 	case err := <-done:
 		return err
 	case <-timer.C:
-		log.Warn("minecraft server did not stop in time, killing process")
+		log.Warn("server did not stop in time, killing process")
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
 		}

@@ -2,15 +2,19 @@ package games
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Liphium/pgo"
 	"github.com/Unbreathable/serverman-backend/helper/orchestrate"
+	"github.com/Unbreathable/serverman-backend/helper/util"
 	"resty.dev/v3"
 )
 
@@ -18,8 +22,12 @@ var supportedMCVersions = []string{
 	"26.3",
 }
 
-func Minecraft(version string) orchestrate.Profile {
+func Minecraft(version string) (orchestrate.Profile, error) {
 	pgo.AllowLib("path/filepath")
+
+	if !slices.Contains(supportedMCVersions, version) {
+		return orchestrate.Profile{}, fmt.Errorf("unsupported minecraft version %q", version)
+	}
 
 	mcDir := "mc-" + version
 	serverJarDest := filepath.Join(mcDir, "fabric-server-launch.jar")
@@ -68,6 +76,18 @@ func Minecraft(version string) orchestrate.Profile {
 			"region/*.mcc",
 		},
 		Launch: orchestrate.LaunchConfig{
+			PreStart: func(ctx context.Context, lc orchestrate.LaunchContext) error {
+				pgo.AllowLib("os", "path/filepath")
+
+				updates := map[string]string{
+					"server-port": fmt.Sprintf("%d", lc.Port),
+					"white-list":  "false",
+				}
+				if util.DevMode {
+					updates["online-mode"] = "false"
+				}
+				return editPropertiesFile(filepath.Join(lc.FilesDir, "server.properties"), updates)
+			},
 			ReadyLine:    "Done (",
 			StopStrategy: orchestrate.StopStdin,
 			StopCommand:  "stop\n",
@@ -87,7 +107,7 @@ func Minecraft(version string) orchestrate.Profile {
 				return javaBin, args, env, nil
 			},
 		},
-	}
+	}, nil
 }
 
 func fabricServerResolver(mcVersion string) orchestrate.AssetURLResolver {
@@ -176,4 +196,56 @@ func findJavaBinary(jreDir string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func editPropertiesFile(path string, updates map[string]string) error {
+	pgo.AllowLib("os", "path/filepath")
+
+	if len(updates) == 0 {
+		return nil
+	}
+
+	var lines []string
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if len(data) > 0 {
+		content := strings.TrimRight(string(data), "\r\n")
+		lines = strings.Split(content, "\n")
+	}
+
+	seen := make(map[string]bool, len(updates))
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		key, _, ok := strings.Cut(trimmed, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if val, exists := updates[key]; exists {
+			lines[i] = key + "=" + val
+			seen[key] = true
+		}
+	}
+
+	var missing []string
+	for k := range updates {
+		if !seen[k] {
+			missing = append(missing, k)
+		}
+	}
+	slices.Sort(missing)
+	for _, k := range missing {
+		lines = append(lines, k+"="+updates[k])
+	}
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	out := strings.Join(lines, "\n") + "\n"
+	return os.WriteFile(path, []byte(out), 0o644)
 }

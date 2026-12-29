@@ -19,7 +19,7 @@ func stateSync(ctx context.Context, d *data, emit func(input)) (ServerState, err
 		blockbucket.PermStorageClose,
 		blockbucket.PermVersionsClose,
 	)
-	pgo.AllowLib("os", "path/filepath", "sync", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Liphium/neoroute/client/sdk/v2", "github.com/Unbreathable/serverman-backend/helper/orchestrate/games")
+	pgo.AllowLib("path/filepath", "sync", "github.com/Unbreathable/serverman-backend/helper/connector", "github.com/Unbreathable/serverman-backend/helper/orchestrate", "github.com/Liphium/neoroute/client/sdk/v2", "github.com/Unbreathable/serverman-backend/helper/orchestrate/games")
 
 	if d.orchestrate != nil {
 		d.orchestrate.Close()
@@ -35,7 +35,11 @@ func stateSync(ctx context.Context, d *data, emit func(input)) (ServerState, err
 		return StateSync, ctx.Err()
 	}
 
-	orch, err := orchestrate.NewOrchestrate(d.ctx, d.url, d.serverId, d.serverDir, d.rootDir, d.token, d.server, games.Minecraft("26.3"), func(err error) {
+	profile, err := games.Minecraft("26.3")
+	if err != nil {
+		return StateError, fmt.Errorf("init minecraft profile: %w", err)
+	}
+	orch, err := orchestrate.NewOrchestrate(d.ctx, d.url, d.serverId, d.serverDir, d.rootDir, d.token, d.server, profile, func(err error) {
 		log.Error("orchestrate exited unexpectedly", "err", err)
 		emit(input{Event: EventOrchestrateFatalError})
 	})

@@ -6,8 +6,8 @@ github.com/Liphium/neoroute/client/transporter/websocket/v2 v2.0.0-rc.2 h1:hNb1d
 github.com/Liphium/neoroute/client/transporter/websocket/v2 v2.0.0-rc.2/go.mod h1:HtOBKfTfC+Im5Z0ZGUUhakCRBw9TciMxEypflR3Mlsk=
 github.com/Liphium/pgo v0.2.0 h1:wl52cpSLtHvJ8THZhJaJPZA2CP5dkiMfDmLrvwmmvuI=
 github.com/Liphium/pgo v0.2.0/go.mod h1:u5je8AyQnUsdmmemF7L03eazM/uaG8A39/vBHSeSrzA=
-github.com/Liphium/pgo/checker v0.3.1 h1:dD8uXs2wfbn50NNgHdXbAh7XtKO9tTKMoWRbK9FilN0=
-github.com/Liphium/pgo/checker v0.3.1/go.mod h1:wsu65DdC4JNLeR2Np8q6yO02ISrkPcTg6q1WzHBrhS0=
+github.com/Liphium/pgo/checker v0.4.2 h1:AAWsJ2qaYZ6H/1FxQ9p0RWsB3WDmfvqdfHC1XzxTSo8=
+github.com/Liphium/pgo/checker v0.4.2/go.mod h1:wsu65DdC4JNLeR2Np8q6yO02ISrkPcTg6q1WzHBrhS0=
 github.com/Unbreathable/hdiff-go v0.0.1-rc.2 h1:2PtqWcxf4BbSu/czQpzbzPwaIPvFMbT+97qv/32zKd4=
 github.com/Unbreathable/hdiff-go v0.0.1-rc.2/go.mod h1:XVQR5BKvXhwPtiwwro/TPOLf+k8ogP0dPAlWQbmB9D0=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=

@@ -45,9 +45,6 @@ type Orchestrate struct {
 	profile     Profile
 	isAssetPath map[string]bool
 
-	javaBin   string
-	serverJar string
-
 	procMu    sync.Mutex
 	proc      *exec.Cmd
 	procStdin io.WriteCloser
